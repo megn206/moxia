@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -1280,6 +1280,8 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
 #wa-tree-count{font-size:11px;color:var(--muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:86px}
 .wa-tree-tip{font-size:11px;color:var(--faint);margin-bottom:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #wa-editor{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg);background:color-mix(in srgb,var(--bg) 55%,transparent)}
+/* v156：写作台主区不再吃全局 main 的 max-width / padding-bottom:70px（底部会空出一条） */
+#write-app #wa-editor{padding:0;max-width:none;margin:0}
 #wa-editor-full{flex:1;display:flex;flex-direction:column;min-height:0}
 #wa-chap-title{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;font-size:22px;font-weight:700;color:var(--ink);padding:26px 40px 6px;font-family:inherit;letter-spacing:1px}
 #wa-chap-meta{padding:0 40px 4px;font-size:12px;color:var(--muted);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -1295,6 +1297,19 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
 /* 弹层由 JS 定位显示（fixed 防被编辑器滚动裁剪） */
 #wa-chap-foot{padding:8px 40px 14px;font-size:12px;color:var(--muted);display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);flex-wrap:wrap}
 #wa-chap-foot .wa-wc b{color:var(--accent,#e67e22)}
+/* v156：大屏正文限宽居中，一行不再排到 40+ 字；脚部导航按钮 */
+/* v156：中等宽度页脚一行放得下（隐藏“已自动保存”提示，保留发布/专注） */
+@media (max-width:1180px){#wa-save-state{display:none!important}}
+@media (min-width:1100px){
+  #wa-chap-title,#wa-chap-meta,#wa-chap-body{max-width:860px;width:100%;margin-left:auto;margin-right:auto}
+}
+#wa-chap-foot .wa-foot-nav{padding:3px 9px;font-size:12px;line-height:1.2;color:var(--ink-soft,var(--ink))}
+#wa-chap-foot .wa-foot-nav:disabled{opacity:.35;cursor:default}
+.wa-dock-fontrow{display:flex;align-items:center;gap:6px}
+.wa-dock-fontrow .wa-fs-btn{flex:1 1 0;padding:6px 4px}
+.wa-dock-fontrow .wa-fs-val{flex:0 0 34px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.wa-dock-fontsel{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--input-bg);color:var(--ink);border-radius:8px;font-size:12px;padding:5px 6px;font-family:inherit}
+#wa-dock .wa-font-group,#wa-dock .wa-font-group-label{display:none}
 #wa-side{width:250px;min-width:220px;border-left:1px solid var(--line);overflow-y:auto;padding:12px;box-sizing:border-box;background:var(--card);background:color-mix(in srgb,var(--card) 88%,transparent)}
 #wa-side .wa-side-head{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
 .wa-hint-tip{font-size:11px;color:var(--faint);font-weight:400}
@@ -1388,6 +1403,8 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
 .wa-btn-mini.active{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
 /* 写作台功能区 dock */
 #wa-dock{width:182px;flex:0 0 auto;border-left:1px solid var(--line);background:var(--card);background:color-mix(in srgb,var(--card) 88%,transparent);padding:12px 10px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+/* v156：功能区子项不再被 flex 压缩（码字时速卡片此前被压成 20px 高） */
+#wa-dock > *{flex:0 0 auto}
 /* ---- 写作台：右侧面板折叠 ---- */
 #wa-side,#wa-dock{position:relative}
 .wa-fold-btn{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 5px;border-radius:6px;line-height:1;font-family:inherit}
@@ -1402,8 +1419,7 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
 #wa-dock.wa-folded .wa-dock-title,#wa-dock.wa-folded .wa-dock-label,#wa-dock.wa-folded .wa-dock-group{display:none}
 #wa-dock.wa-folded .wa-unfold-bar{display:flex}
 /* ---- 写作台：正文字体调节 ---- */
-.wa-font-ctl{display:none;position:absolute;top:10px;right:14px;z-index:6;align-items:center;gap:4px;background:var(--card);background:color-mix(in srgb,var(--card) 92%,transparent);border:1px solid var(--line);border-radius:9px;padding:4px 6px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
-#wa-editor:has(#wa-editor-full:not(.wa-hidden)) .wa-font-ctl{display:flex}
+.wa-font-ctl{display:flex;position:static;flex:0 0 auto;align-items:center;gap:4px;margin-left:6px;background:var(--card);background:color-mix(in srgb,var(--card) 92%,transparent);border:1px solid var(--line);border-radius:9px;padding:3px 6px;box-shadow:none}
 .wa-font-ctl button{border:0;background:transparent;color:var(--ink-soft);cursor:pointer;font-size:12px;font-weight:700;padding:2px 6px;border-radius:6px;font-family:inherit}
 .wa-font-ctl button:hover{background:var(--input-bg);color:var(--ink)}
 #wa-font-val{font-size:11px;color:var(--muted);min-width:22px;text-align:center}
@@ -1461,8 +1477,20 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
   #wa-side{display:none}
   #wa-tree{width:150px}
   /* 窄屏抽屉化：目录/助手/功能区改为可呼出的浮层，正文区占满宽度 */
-  #wa-topbar{flex-wrap:wrap;gap:6px;padding:8px 10px}
+  #wa-topbar{flex-wrap:wrap;gap:6px;padding:6px 10px}
   #wa-topbar .wa-logo,#wa-status,#write-app .wa-status,.wa-topbar-actions{display:none}
+  /* v156 手机：模式按钮与「新作品」收进「⋯ 功能」，顶栏只留返回 + 作品 + 目录/助手/功能 */
+  #wa-to-write,#wa-to-rel,#wa-to-tl,#wa-new-book,#wa-font-ctl{display:none!important}
+  #wa-dock .wa-font-group,#wa-dock .wa-font-group-label{display:flex}
+  #wa-dock .wa-font-group{flex-direction:column;gap:6px}
+  #wa-chap-title{padding:14px 16px 2px;font-size:20px}
+  #wa-chap-meta{padding:0 16px 2px}
+  #wa-chap-body{padding:10px 16px 14px;line-height:1.9}
+  #wa-chap-foot{padding:6px 12px calc(6px + env(safe-area-inset-bottom));gap:6px 8px;font-size:11px}
+  #wa-chap-foot .wa-flex,#wa-save-state{display:none}
+  #wa-chap-foot .wa-foot-btn{padding:4px 12px;font-size:11.5px}
+  #wa-chap-foot .wa-foot-nav{padding:4px 9px}
+  #wa-target-input{width:42px}
   #wa-book{flex:1 1 auto;min-width:0;max-width:none}
   .wa-hotbar{display:flex !important;gap:6px;order:99}
   #wa-tree{display:flex;position:fixed;left:0;top:0;bottom:0;width:min(290px,86vw);z-index:1220;transform:translateX(-101%);transition:transform .22s ease;background:var(--panel-bg,var(--bg));border-right:1px solid var(--line);box-shadow:14px 0 34px rgba(0,0,0,.22)}
@@ -2315,16 +2343,26 @@ body.view-list .card.covered::before{content:none}
   background:var(--tag-bg);border-radius:8px;padding:8px 12px;font-size:12.5px;color:var(--tag-ink);
   word-break:break-all;line-height:1.7;
 }
+#sync-modal .srv-line[hidden]{display:none}
 #sync-modal select{
   width:100%;border:1px solid var(--line);border-radius:8px;background:var(--input-bg);color:var(--ink);
   padding:9px 10px;font-size:13px;font-family:inherit;outline:none;
 }
-#s-cloud{display:flex;flex-direction:column;gap:8px}
-#s-cloud[hidden]{display:none}
-#s-sb{display:flex;flex-direction:column;gap:8px}
+#s-sb{display:flex;flex-direction:column;gap:10px}
 #s-sb[hidden]{display:none}
-#s-cb{display:flex;flex-direction:column;gap:8px}
+#s-cb{display:flex;flex-direction:column;gap:10px}
 #s-cb[hidden]{display:none}
+#sync-modal .cfg-card{background:var(--tag-bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+#s-sb[hidden],#s-cb[hidden]{display:none !important}
+#sync-modal .cfg-field{display:flex;flex-direction:column;gap:5px}
+#sync-modal .cfg-label{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.3px;display:flex;align-items:baseline;gap:6px}
+#sync-modal .cfg-opt{font-weight:400;color:var(--faint);font-size:11px;letter-spacing:0}
+#sync-modal .cfg-field input[type=text],#sync-modal .cfg-field input[type=password]{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--input-bg);color:var(--ink);padding:9px 10px;font-size:13px;font-family:inherit;outline:none;letter-spacing:.2px;word-break:break-all}
+#sync-modal .cfg-field input:focus{border-color:var(--accent)}
+#sync-modal .pwd-wrap{position:relative}
+#sync-modal .pwd-wrap input{padding-right:36px}
+#sync-modal .pwd-toggle{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;padding:5px 7px;border-radius:6px}
+#sync-modal .pwd-toggle:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 #sync-modal input[type=radio]{width:auto;margin:0}
 #sync-modal label{font-size:12.5px;color:var(--tag-ink)}
 /* 云阁操作区：分组卡片 + 更多折叠 */
@@ -2340,6 +2378,8 @@ body.view-list .card.covered::before{content:none}
 #sync-modal .sync-more[open] summary .caret{transform:rotate(180deg)}
 #sync-modal .btn.danger{color:#c0563e;border-color:color-mix(in srgb,#c0563e 40%,var(--line))}
 #sync-modal .btn.danger:hover{background:color-mix(in srgb,#c0563e 12%,transparent);border-color:#c0563e}
+#sync-modal .btn.btn-overwrite{color:#c0563e;border-color:color-mix(in srgb,#c0563e 32%,var(--line))}
+#sync-modal .btn.btn-overwrite:hover{background:color-mix(in srgb,#c0563e 10%,transparent);border-color:#c0563e}
 /* 同步记录折叠 */
 #sync-modal .synclog-box{font-size:12.5px;line-height:1.8;color:var(--tag-ink);margin-top:6px}
 #sync-modal .synclog-box .log-now{background:var(--tag-bg);border-radius:8px;padding:6px 10px;word-break:break-all}
@@ -2771,6 +2811,10 @@ html[data-theme="gothic-gold"] .chip.active,html[data-theme="steampunk-brass"] .
 .tlp-fancard .fc-body{font-size:12px;line-height:1.4;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;flex:1}
 .tlp-fancard .fc-date{font-size:10px;color:var(--faint,#999);cursor:pointer}
 .tlp-fancard .fc-date:hover{color:var(--accent)}
+.tlp-fancard .fc-omit{position:absolute;top:4px;right:6px;border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:11px;line-height:1;padding:2px 6px;border-radius:6px;letter-spacing:.5px;z-index:2;opacity:0;pointer-events:none;transition:opacity .15s ease}
+.tlp-fancard:hover .fc-omit{opacity:1;pointer-events:auto}
+.tlp-fancard .fc-omit:hover{color:var(--accent)}
+.tlp-fancard .fc-title{padding-right:32px}
 .tlp-fancard.tlp-assigned{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));opacity:.82}
 .tlp-fannav{display:flex;align-items:center;gap:8px;justify-content:center;padding:2px 0 8px}
 .tlp-fannav button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:4px 12px;cursor:pointer;font-size:13px}
@@ -2799,10 +2843,6 @@ html[data-theme="gothic-gold"] .chip.active,html[data-theme="steampunk-brass"] .
 .tlp-stripcard .sc-body{font-size:11.5px;line-height:1.45;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical}
 .tlp-stripcard .sc-del{position:absolute;top:3px;right:4px;border:none;background:none;color:var(--faint,#999);cursor:pointer;font-size:12px;line-height:1;padding:2px 4px;border-radius:4px}
 .tlp-stripcard .sc-del:hover{background:var(--hov,var(--line));color:#e5484d}
-.tlp-stripcard .sc-omit{position:absolute;top:3px;right:24px;border:none;background:none;color:var(--faint,#999);cursor:pointer;font-size:11px;line-height:1;padding:2px 5px;border-radius:4px;letter-spacing:.5px}
-.tlp-stripcard .sc-omit:hover{background:var(--hov,var(--line));color:var(--accent)}
-.tl-homit{border:none;background:none;color:var(--faint,#999);cursor:pointer;font-size:11px;padding:1px 4px;border-radius:4px}
-.tl-homit:hover{background:var(--hov,var(--line));color:var(--accent)}
 .tlp-stripcard.tlp-dragging{opacity:.45}
 .tlp-stripgap{flex:0 0 auto;align-self:stretch;width:12px;border-radius:6px;transition:background .15s,width .15s}
 .tlp-stripgap.tlp-over{background:color-mix(in srgb,var(--accent) 55%,transparent);width:26px}
@@ -2813,7 +2853,7 @@ html[data-theme="gothic-gold"] .chip.active,html[data-theme="steampunk-brass"] .
 #tlp-fanwrap{flex:1 1 auto!important;min-height:0;display:flex;flex-direction:column}
 .tlp-fanstage{display:block!important;flex:1 1 auto!important;height:auto!important;min-height:180px;overflow:auto!important;padding:4px 4px 8px!important;align-items:unset!important;justify-content:unset!important}
 #tlp-fan{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:10px;align-content:start}
-.tlp-fancard{position:static!important;width:auto!important;height:auto!important;min-height:126px;max-height:180px;transform:none!important;z-index:auto!important;transform-origin:center;bottom:auto;transition:box-shadow .15s,filter .15s,border-color .15s}
+.tlp-fancard{position:relative!important;width:auto!important;height:auto!important;min-height:126px;max-height:180px;transform:none!important;z-index:auto!important;transform-origin:center;bottom:auto;transition:box-shadow .15s,filter .15s,border-color .15s}
 .tlp-fancard:hover{transform:none!important;filter:none;box-shadow:0 8px 22px rgba(0,0,0,.28);border-color:var(--accent)}
 .tlp-fancard .fc-body{-webkit-line-clamp:3}
 .tlp-fancard .fc-title{-webkit-line-clamp:2;font-size:13.5px}
@@ -3661,7 +3701,7 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
 <div class="overlay" id="sync-modal">
   <div class="modal">
     <h3 class="serif" style="display:flex;align-items:center;gap:10px">🔗 同步<button type="button" id="btn-sync-x" title="关闭" style="margin-left:auto;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:15px;line-height:1;cursor:pointer">×</button></h3>
-    <div class="srv-line" id="srv-hint"></div>
+    <div class="srv-line" id="srv-hint" hidden></div>
     <div class="srv-line" id="srv-backend-line" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
       <span style="white-space:nowrap">后端类型：</span>
       <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="radio" name="mox-backend" value="sb" style="accent-color:var(--accent)"> Supabase（海外直连）</label>
@@ -3678,18 +3718,39 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
       <button type="button" class="btn ghost" id="s-pause-btn" title="暂停后台同步：改动先攒在本机，恢复后统一上传">⏸ 暂停同步</button>
       <span class="hint" id="s-pause-state" style="margin-left:auto">同步运行中</span>
     </div>
-    <div id="s-sb">
-      <input type="text" id="s-server" placeholder="Supabase 项目 URL，如 https://abcd1234.supabase.co">
-      <div id="s-cloud">
-        <input type="text" id="s-key" placeholder="Supabase 的 anon key（配置指南里复制的那串）">
+    <div id="s-sb" class="cfg-card">
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-server">项目 URL</label>
+        <input type="text" id="s-server" placeholder="https://xxxx.supabase.co" spellcheck="false" autocomplete="off">
+      </div>
+      <div id="s-cloud" class="cfg-field">
+        <label class="cfg-label" for="s-key">访问密钥（anon key）</label>
+        <input type="text" id="s-key" placeholder="配置指南里复制的那串" spellcheck="false" autocomplete="off">
       </div>
     </div>
-    <div id="s-cb" hidden>
-      <input type="text" id="s-cb-env" placeholder="CloudBase 环境 ID（控制台·环境概览里复制，如 novel-1a2b3c）">
-      <input type="text" id="s-cb-key" placeholder="Publishable Key（可留空；填了则以该身份访问，未显式登录也走 anon）">
+    <div id="s-cb" hidden class="cfg-card">
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-cb-env">环境 ID</label>
+        <input type="text" id="s-cb-env" placeholder="如 novel-1a2b3c" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-cb-key">Publishable Key <span class="cfg-opt">可留空，留空走 anon</span></label>
+        <input type="text" id="s-cb-key" placeholder="填了以该身份访问，不填则用匿名身份" spellcheck="false" autocomplete="off">
+      </div>
     </div>
-    <input type="text" id="s-room" placeholder="房间名，随便起（如 novel-me），每台设备填一样">
-    <input type="text" id="s-token" placeholder="同步口令（可留空=明文；设置则加密，设备间必须一致）">
+    <div class="cfg-card">
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-room">房间名</label>
+        <input type="text" id="s-room" placeholder="每台设备填一样，如 novel-me" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-token">同步口令 <span class="cfg-opt">可留空＝明文；填写后两端必须一致</span></label>
+        <div class="pwd-wrap">
+          <input type="password" id="s-token" placeholder="至少 4 位；留空则不加密" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" id="s-token-eye" title="显示 / 隐藏口令" aria-label="显示或隐藏口令">👁</button>
+        </div>
+      </div>
+    </div>
     <div class="srv-line" id="s-usage" hidden></div>
     <div class="hint" id="s-stat"></div>
     <div class="hint" id="s-synclog" style="white-space:pre-wrap;line-height:1.7;margin-top:4px" hidden></div>
@@ -3708,7 +3769,7 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
           <button class="btn ghost" id="btn-import" title="从 JSON 备份文件导入（v2 备份会连设置一起恢复）">📥 导入备份</button>
           <button class="btn ghost" id="btn-cloud-backup" title="把当前全部卡片+设置（分类/便签/主题/书册）加密快照保存到云端，覆盖上一次备份">💾 云端备份</button>
           <button class="btn ghost" id="btn-cloud-restore" title="从云端备份快照恢复（会覆盖当前全部卡片与设置）">⏪ 云端恢复</button>
-          <button class="btn ghost" id="btn-overwrite-import" title="用备份文件完整覆盖当前数据：导入前自动清空本机所有卡片，适合换设备/数据混乱时重装">📥 覆盖恢复</button>
+          <button class="btn ghost btn-overwrite" id="btn-overwrite-import" title="用备份文件完整覆盖当前数据：导入前自动清空本机所有卡片，适合换设备/数据混乱时重装">📥 覆盖恢复</button>
         </div>
       </div>
       <details class="sync-more">
@@ -3920,6 +3981,23 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
 
 <script defer src="https://static.cloudbase.net/cloudbase-js-sdk/latest/cloudbase.full.js"></script>
 <script>
+/* 全局错误收集：供自检/冒烟探针读取 window.__smokeErrors，记录未捕获异常与未处理 Promise 拒绝（上限 50 条） */
+window.__smokeErrors = window.__smokeErrors || [];
+(function(){
+  var push = function(entry){
+    try{
+      if (window.__smokeErrors.length >= 50) window.__smokeErrors.shift();
+      window.__smokeErrors.push(entry);
+    }catch(e){}
+  };
+  window.addEventListener('error', function(e){
+    push({ type:'error', message: (e && e.message) || String(e), source: (e && e.filename) || '', line: (e && e.lineno) || 0, col: (e && e.colno) || 0 });
+  }, true);
+  window.addEventListener('unhandledrejection', function(e){
+    var reason = e && e.reason;
+    push({ type:'rejection', message: (reason && (reason.message || String(reason))) || String(reason) });
+  });
+})();
 /* ==== 内联加密组件（单文件版，微信/网盘等只传 html 也能用）==== */
 (function (root) {
   'use strict';
@@ -4239,6 +4317,26 @@ function allCatNames(){
   cards.forEach(function(c){ var k = c.category || '其他'; if(k && !seen[k]){ seen[k] = 1; out.push(k); } });
   return out;
 }
+/* v155：卡片里已经出现、但分类配置表里没有的分类，自动补进 CATS。
+   这样编辑器分类选择、名目设置、筛选条三处用的是同一份分类表。 */
+var CAT_PALETTE = ['#d9775f','#5f8d6e','#7d6b9e','#c39a2a','#4a7fa5','#8a8578','#e06a8a','#3aa6a0','#b85450','#5a6b8c'];
+function ensureCatsFromCards(){
+  if (typeof cards === 'undefined' || !Array.isArray(cards) || !cards.length) return false;
+  var have = {}, changed = false;
+  CATS.forEach(function(c){ if(c && c.name) have[c.name] = 1; });
+  cards.forEach(function(c){
+    var n = c && c.category != null ? String(c.category).trim() : '';
+    if (!n) n = '其他';
+    if (have[n]) return;
+    have[n] = 1;
+    CATS.push({name:n, color:CAT_PALETTE[CATS.length % CAT_PALETTE.length], shape:'circle'});
+    changed = true;
+  });
+  if (changed){
+    try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(CATS)); }catch(e){}
+  }
+  return changed;
+}
 
 /* ---------- 同步引擎：IndexedDB 本地镜像 + 服务端推拉 ---------- */
 var DB = null;
@@ -4349,7 +4447,7 @@ function notifyStorageFull(){
   if (_storageWarned) return;
   _storageWarned = true;
   try{
-    var msg = '⚠ 本地空间不足，这次保存没成功！请立刻到「云阁 → 导出备份」把数据存到电脑上。';
+    var msg = '⚠ 本地缓存写不下（已存入主数据库的卡片不会丢）。建议立刻到「云阁 → 导出备份」把数据存到电脑上。';
     if (typeof showToast === 'function') showToast(msg, false);
     else if (typeof wbToast === 'function') wbToast(msg);
     else alert(msg);
@@ -4413,19 +4511,14 @@ async function snapshotRestore(idx){
   if (window.__writeRefresh) window.__writeRefresh();
   showToast('已从快照恢复 ' + data.length + ' 张卡片', false);
 }
-var _mirrorPending=false;   // localStorage 镜像合并写：只挂一个写任务，100ms 窗口内的多次保存合并为一次
+/* v158：主卡片表只写 IndexedDB（容量大，不受 localStorage 单源 5MB 配额限制）。
+   旧版把整份 cards 又冗余写进 localStorage，两千多张卡时镜像就近 5MB，直接撑爆配额。 */
 function saveMirror(){
-  if (DB){ idbSet('cards', cards); }        // IndexedDB 异步写主镜像
-  if (_mirrorPending) return;               // 已有写任务挂起，等它执行时取最新 cards
-  _mirrorPending = true;
-  setTimeout(function(){                    // localStorage 镜像写延后：序列化+落盘不阻塞保存动作
-    (window.__safeSet || function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} })(KEY, JSON.stringify(cards));
-      _mirrorPending = false;
-  }, 100);
+  if (DB){ idbSet('cards', cards); }
 }
-/* 退出兜底：关闭/刷新/切走标签前，把当前卡片同步写入 localStorage，防止异步事务被中断丢数据 */
-window.addEventListener('pagehide', function(){ (window.__safeSet || function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} })(KEY, JSON.stringify(cards)); });
-window.addEventListener('beforeunload', function(){ try{ localStorage.setItem(KEY, JSON.stringify(cards)); }catch(e){} });
+/* 退出兜底：关闭/刷新/切走标签前，主动把当前卡片刷进 IndexedDB，防止异步事务被中断丢数据 */
+window.addEventListener('pagehide', function(){ if (DB) idbSet('cards', cards); });
+window.addEventListener('beforeunload', function(){ if (DB) idbSet('cards', cards); });
 
 function diffDirty(){
   var d = jget(DIRTY_KEY), m = jget(DEL_KEY), seen = {};
@@ -4683,6 +4776,7 @@ function cloudMergeRows(rows, offsetMs){
     }
     if (i < list.length) return new Promise(function(resolve){ setTimeout(resolve, 0); }).then(nextBatch);
     cards = Object.keys(map).map(function(k){ return map[k]; });
+    ensureCatsFromCards();
     var c2 = cfg(); if (c2){ c2.cursor = Math.max(Number(c2.cursor)||0, mx); setCfg(c2); }
     return { add: addGot, upd: updGot, del: delGot, fails: dataFails, got: dataGot, conflicts: conflicts };
   }
@@ -4704,6 +4798,12 @@ function cbSdkReady(){
 function cbErrMsg(e){
   if (!e) return 'CloudBase 错误：未知';
   var msg = (e.errMsg || e.message || e.msg || '');
+  if (/^timeout:/.test(String(msg))) {
+    var stageMap = { pull: '拉取', push: '上传', auth: '匿名登录', usage: '用量查询', clock: '时钟校准' };
+    var stage = stageMap[String(msg).split(':')[1]] || '请求';
+    return 'CloudBase ' + stage + '超时（20 秒无响应）：来源很可能被安全域名拦了，或网络不通。'
+      + '本地文件（file://）模式请在 CloudBase 控制台把当前来源加入「Web 安全域名」，或改用线上版 https://megn206.github.io/moxia/';
+  }
   var code = (e.errCode !== undefined && e.errCode !== null) ? e.errCode : (e.code !== undefined ? e.code : '');
   if (msg === '[object Object]' || !msg){
     // SDK 有时把详情藏在嵌套对象里，尝试再深一层
@@ -4730,6 +4830,18 @@ function cbErrMsg(e){
   if (s.indexOf('SDK 未加载')>=0) return s;
   return 'CloudBase 错误：' + (s.slice(0,80) || '未知');
 }
+/* v157：CloudBase 的请求没有自带超时，网络被拦时 Promise 永不 settle → 界面永远「同步中」。
+   所有 CB 调用统一套一层超时，超时抛 timeout:<label>，由 cbErrMsg 翻成人话。 */
+function cbTimeout(p, ms, label){
+  var wait = Number(ms)||20000;
+  return new Promise(function(res, rej){
+    var done = false, t = setTimeout(function(){
+      if (done) return; done = true; rej(new Error('timeout:' + (label||'cloud')));
+    }, wait);
+    Promise.resolve(p).then(function(v){ if (done) return; done = true; clearTimeout(t); res(v); },
+      function(e){ if (done) return; done = true; clearTimeout(t); rej(e); });
+  });
+}
 function cbInit(){
   var c = cfg(); if (!c || c.backend!=='cb' || !c.env) return Promise.reject(new Error('no-cb'));
   return cbSdkReady().then(function(){
@@ -4749,13 +4861,13 @@ function cbInit(){
       else if (auth.anonymousAuthProvider) pr = auth.anonymousAuthProvider().signIn();
     }catch(e){ pr = null; }
     if (!pr) { cbAuthed = true; return cbApp; }   // 登录接口不可用也继续，靠数据权限兜底
-    return pr.then(function(){ cbAuthed = true; return cbApp; }, function(e){ throw new Error(cbErrMsg(e)); });
+    return cbTimeout(pr, 15000, 'auth').then(function(){ cbAuthed = true; return cbApp; }, function(e){ throw new Error(cbErrMsg(e)); });
   });
 }
 /* 服务器时钟偏移：写一条带 serverDate 的心跳读回，估算本机与服务器偏差（全量对账时做一次） */
 function cbServerOffset(){
   var c = cfg();
-  return cbInit().then(function(){
+  return cbTimeout(cbInit().then(function(){
     var coll = cbDB.collection('idea_cards');
     var clockId = '__clock__';
     return coll.doc(clockId).set({ room: c.room, t: cbDB.serverDate() }).then(function(){
@@ -4770,7 +4882,7 @@ function cbServerOffset(){
         return 0;
       });
     });
-  }).catch(function(){ return 0; });
+  }), 25000, 'clock').catch(function(){ return 0; });
 }
 function cbPull(){
   needCrypto();
@@ -4791,12 +4903,13 @@ function cbPull(){
         var q = coll.where(cond).orderBy('updated', 'asc');
         if (offset > 0) q = q.skip(offset);
         q = q.limit(limit);
-        return q.get().then(function(res){
+        return cbTimeout(q.get(), 20000, 'pull').then(function(res){
           var rows = (res && res.data) ? res.data : [];
           return cloudMergeRows(rows.map(function(doc){
             return { id: doc._id, data: doc.data==null ? null : String(doc.data), updated: doc.updated, deleted: doc.deleted };
           }), offsetMs).then(function(s){
             stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
+            try { setMode('sync', '同步中 · 已拉 ' + stat.got); } catch(e0) {}
             if (rows.length >= limit) return page(offset + rows.length);
             if (stat.fails>0 && stat.got===0) throw new Error(cbErrMsg('auth'));
             var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); }
@@ -4813,12 +4926,12 @@ function cbPush(rows){
   return cbInit().then(function(){
     var coll = cbDB.collection('idea_cards');
     var jobs = rows.map(function(r){ return function(){
-      return coll.doc(String(r.id)).set({
+      return cbTimeout(coll.doc(String(r.id)).set({
         room: c.room,
         data: r.data,
         updated: Number(r.updated)||Date.now(),
         deleted: Number(r.deleted)===1 ? 1 : 0
-      });
+      }), 20000, 'push');
     }; });
     var idx = 0, CONC = 6;   // 限流 6 路并发：首传几百张卡也不用串行等
     function next(){
@@ -4838,7 +4951,7 @@ function cbBackupSave(enc){
 function cbBackupLoad(){
   var c = cfg();
   return cbInit().then(function(){
-    return cbDB.collection('idea_cards').doc('__backup__').get().then(function(res){
+    return cbTimeout(cbDB.collection('idea_cards').doc('__backup__').get(), 20000, 'pull').then(function(res){
       var doc = res && res.data ? res.data : null;
       if (!doc || String(doc.room)!==c.room || doc.data==null) return null;
       return { data: String(doc.data) };
@@ -4847,7 +4960,7 @@ function cbBackupLoad(){
 }
 function cbUsage(){
   var c = cfg();
-  return cbInit().then(function(){
+  return cbTimeout(cbInit().then(function(){
     var _ = cbDB.command, coll = cbDB.collection('idea_cards');
     var cutoff = Date.now() - 90*24*3600*1000;
     return coll.where({ room: c.room }).count().then(function(res){
@@ -4860,7 +4973,7 @@ function cbUsage(){
         });
       });
     });
-  });
+  }), 25000, 'usage');
 }
 function cbPurge(){
   var c = cfg();
@@ -5025,10 +5138,15 @@ function cloudPush(){
   return p.then(function(){ return { any: lastPushed, n: rows.length, delN: delN }; });
 }
 
-function setMode(m){
+function setMode(m, txt){
   var b = $('#btn-sync'); if (!b) return;
   b.className = 'btn ghost m-'+m;
-  // label 固定为「☁️ 上传云端」，只靠 dot-led 颜色表示状态
+  var lb = b.querySelector('span:last-child');
+  if (!lb) return;
+  var base = '🏮 墨匣云阁';
+  if (m==='sync'){ lb.textContent = txt || '同步中…'; }
+  else { lb.textContent = base; }
+  // 平时只靠 dot-led 颜色表示状态；同步中临时显示进度，结束后复位
 }
 var lastSyncAt = 0, idleHits = 0, sleeping = false;   // 智能同步：连续无更新自动暂停，有改动立即唤醒
 /* ===== 互联网自动同步（2026-10-24）：总开关 + 后端版本戳 ===== */
@@ -5073,8 +5191,24 @@ function scheduleSync(delay){
 function runSync(auto){
   if (auto && isPaused()) return Promise.resolve();   // 暂停状态拦截一切自动触发
   if (auto && !autoSyncOn()) return Promise.resolve();   // 自动同步总开关关闭：只允许手动触发
-  if (syncing || BOOTING || !cfg()) return Promise.resolve();
+  if (BOOTING || !cfg()) return Promise.resolve();
+  if (syncing){
+    if (!auto) showToast('上一次同步还没结束（已排队，等它完成即可）', false);
+    return Promise.resolve();
+  }
   syncing = true; setMode('sync');
+  /* v157：看门狗。任何一步的 Promise 悬挂（旧版本没有超时），这里 75 秒强制收尾，
+     保证状态灯不会永久停在「同步中」，后续同步也不会被 syncing 锁死。 */
+  var runToken = (window.__syncToken = (window.__syncToken||0) + 1);
+  var aborted = false;
+  var watchdog = setTimeout(function(){
+    if (aborted || runToken !== window.__syncToken) return;
+    aborted = true; syncing = false;
+    lastErr = '本次同步超过 75 秒没有进展，已中止（云端可能被安全域名或网络拦住）';
+    setMode('err'); logSync({ t: Date.now(), ok:false, err: lastErr });
+    showToast(lastErr, false);
+    scheduleSync(20000);
+  }, 75000);
   var chain;
   var finalStat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var pushedAny = false, pushedN = 0;
@@ -5097,6 +5231,8 @@ function runSync(auto){
     chain = Promise.reject(syncErr);   // 同步期抛错也要走复位，避免永久卡"同步中"
   }
   return chain.then(function(){
+    clearTimeout(watchdog);
+    if (aborted || runToken !== window.__syncToken) return;
     takeSnap(); diffDirty();                 // 先对齐基线再算增量，避免全量重推
     setTimeout(function(){ saveMirror(); }, 0);    // 整库写入延后：不占点击事件的主线程
     lastErr = ''; lastSyncAt = Date.now(); setMode(isPaused() ? 'pause' : 'ok');
@@ -5118,6 +5254,8 @@ function runSync(auto){
       showToast('⚠ ' + finalStat.conflicts + ' 张卡两端都有修改，云端新版已存入「冲突备份」（云阁 → 查看冲突备份）', false);
     }
   }).catch(function(e){
+    clearTimeout(watchdog);
+    if (aborted || runToken !== window.__syncToken) return;
     var msg = (e && e.message) || '';
     var isCb = false, cbM = null;
     try{ isCb = !!(cfg() && cfg().backend==='cb'); if (isCb) cbM = cbErrMsg(e); }catch(err){}
@@ -5128,8 +5266,17 @@ function runSync(auto){
     logSync({ t: Date.now(), ok:false, err: lastErr });
     if (!auto) showToast(lastErr, false);   // 自动同步失败静默，只亮状态灯；手动操作才弹提示，避免反复打扰
     scheduleSync(15000);
-  }).then(function(){ syncing = false; });
+  }).then(function(){ clearTimeout(watchdog); syncing = false; });
 }
+/* v157：排障钩子，供自检脚本/控制台确认同步卡在哪一步（不影响正常逻辑） */
+try {
+  window.MXSYNC = {
+    run: function(a){ return runSync(a); },
+    cfg: cfg,
+    state: function(){ return { syncing: syncing, lastErr: lastErr, cls: (document.getElementById('btn-sync')||{}).className||'' }; },
+    probe: function(){ return cbUsage().then(function(u){ return {ok:true, usage:u}; }, function(e){ return {ok:false, msg: cbErrMsg(e)}; }); }
+  };
+} catch(e){}
 function imgsOf(c){
   if (!c) return [];
   if (Array.isArray(c.images)) return c.images.filter(function(x){ return typeof x==='string' && x; });
@@ -5137,7 +5284,7 @@ function imgsOf(c){
   return [];
 }
 function totalBytes(){
-  try { return (localStorage.getItem(KEY)||'').length; } catch(e){ return 0; }
+  try { return JSON.stringify(cards||[]).length; } catch(e){ return 0; }
 }
 function uid(){ return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8); }
 function esc(s){
@@ -5610,6 +5757,9 @@ function renderTags(){
   });
   var entries = Object.keys(count).map(function(t){ return [t,count[t]]; })
     .sort(function(a,b){ return b[1]-a[1]; }).slice(0,20);
+  if (filter.tag && !entries.some(function(e){ return e[0]===filter.tag; })){
+    entries = [[filter.tag, count[filter.tag] || 0]].concat(entries);
+  }
   var html = entries.map(function(e){
     return '<button class="chip tag-chip'+(filter.tag===e[0]?' active':'')+'" data-tag="'+esc(e[0])+'">#'+esc(e[0])+'</button>';
   }).join('');
@@ -6261,9 +6411,10 @@ if(smBtn) smBtn.addEventListener('click', function(){
 
 /* ---------- 编辑弹窗 ---------- */
 function buildCatPicker(){
+  ensureCatsFromCards();
   $('#f-cats').innerHTML = CATS.map(function(c){
-    return '<button type="button" class="cat-opt" data-cat="'+c.name+'">'
-      + '<span class="dot" style="background:'+c.color+'"></span>'+c.name+'</button>';
+    return '<button type="button" class="cat-opt" data-cat="'+esc(c.name)+'">'
+      + '<span class="dot" style="background:'+c.color+'"></span>'+esc(c.name)+'</button>';
   }).join('');
 }
 function selectCat(name){
@@ -6282,6 +6433,7 @@ $('#f-cats').addEventListener('click', function(e){
 });
 
 function openEditor(id){
+  buildCatPicker();
   if (draftTimer){ clearTimeout(draftTimer); draftTimer=null; }
   editingId = id || null;
   if (id){ var _ec = findCard(id); if (_ec) editingScope = _ec.scope==='rel' ? 'rel' : 'idea'; }
@@ -6800,6 +6952,7 @@ $('#btn-cloud-restore').addEventListener('click', function(){
       try{ if (typeof setTLSyncDirty==='function') setTLSyncDirty(true); }catch(e){}
     }
     if (Array.isArray(snap.tl)){ try{ localStorage.setItem('moxia-tl-order', JSON.stringify(snap.tl)); }catch(e){} }
+    takeSnap(); diffDirty();                 // 恢复后以当前卡片重建同步基线，清掉旧的待推/删除墓碑，避免误推
     persist(); render();
     alert('已从云端备份恢复 ' + cards.length + ' 张卡片、设置、写作台书册与时间线');
   })
@@ -6880,7 +7033,7 @@ $('#file-import').addEventListener('change', function(){
     if (_overwriteImport){                                          // 覆盖模式：清空本机（内存 + localStorage + IndexedDB 镜像）后直接导入，不再弹确认
       _overwriteImport = false;
       cards = [];
-      try{ localStorage.setItem(KEY, '[]'); }catch(e){}
+      try{ localStorage.removeItem(KEY); }catch(e){}
       try{ idbSet('cards', []); }catch(e){}
       try{ localStorage.removeItem(CUR_BOOK_KEY); }catch(e){}
       filter.cat='全部'; filter.tag=null; filter.time=''; filter.q='';
@@ -6906,6 +7059,7 @@ $('#file-import').addEventListener('change', function(){
       try{ window.__wbApply(importedWb); }catch(e){}   // 恢复写作台书册/章节/正文
       if (typeof setWbSyncBase==='function'){ try{ setWbSyncBase(importedWb, Date.now()); }catch(e){} }
     }
+    takeSnap(); diffDirty();                 // 导入后重建同步基线，清掉旧墓碑，避免把旧 id 误推为删除
     persist(); render();
     checkBackupHint();
     alert('导入完成，现在共有 ' + cards.length + ' 张卡片' + (importedMeta ? '，设置（分类/便签/主题/书册）也已恢复' : '') + (importedWb ? '，写作台书册也已恢复' : ''));
@@ -7319,18 +7473,16 @@ checkBackupHint();
 /* ---------- 启动：镜像加载 / 旧数据迁移 / 自动同步 ---------- */
 openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load(); }).then(function(mirror){
   var lsCards = (function(){ try{ var o=JSON.parse(localStorage.getItem(KEY)); return Array.isArray(o)?o:[]; }catch(e){ return []; } })();
-  function ver(arr){ var mx=0; for (var i=0;i<arr.length;i++){ var u=Number(arr[i].updatedAt)||0; if(u>mx) mx=u; } return {len:arr.length, mx:mx}; }
-  var vM = Array.isArray(mirror)?ver(mirror):{len:0,mx:0};
-  var vL = ver(lsCards);
-  // 双写兜底后：IndexedDB 与 localStorage 各有一份，取更新且更完整的一份（防止退出时异步写入未落盘导致读到旧数据）
-  var better = (vM.mx > vL.mx || (vM.mx===vL.mx && vM.len>=vL.len)) ? mirror : lsCards;
-  if (Array.isArray(better) && better.length){
-    cards = better;
-    if (better !== mirror && DB) idbSet('cards', better);   // 从 localStorage 兜底恢复时，回写主镜像保持一致
-  } else if (Array.isArray(mirror) && mirror.length){
+  // v158：主表以 IndexedDB 为准；localStorage 的整份 cards 镜像只作为旧版一次性迁移来源，读完即清除释放配额。
+  if (Array.isArray(mirror) && mirror.length){
     cards = mirror;
+    try{ localStorage.removeItem(KEY); }catch(e){}          // 清掉旧版残留的大镜像
+  } else if (lsCards.length){
+    cards = lsCards;
+    if (DB) idbSet('cards', cards);
+    try{ localStorage.removeItem(KEY); }catch(e){}
   } else {
-    try {                                                // 一次性迁移旧版 localStorage 数据
+    try {                                                // 一次性迁移更早版本的 localStorage 数据
       var old = JSON.parse(localStorage.getItem(KEY));
       if (Array.isArray(old) && old.length) cards = old;
     } catch(e){}
@@ -7339,6 +7491,8 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
 }).then(function(snap){
   if (snap && typeof snap === 'object') snapshot = snap;
   BOOTING = false;
+  ensureCatsFromCards();
+  if (typeof buildCatPicker==='function') buildCatPicker();
   render(); checkBackupHint();
   if (!cfg() && cards.length) { persist(); }             // 未配置同步时也把数据落进 IndexedDB
   renderPauseBtn();
@@ -8527,6 +8681,7 @@ function showBackendFields(){
         ? '本地文件模式：个别浏览器会拦截直连，若同步失败请用「🌐 打开线上版」。'
         : '';
     }
+    hint.hidden = !hint.textContent.trim();
   }
 }
 function openSyncModal(){
@@ -8567,6 +8722,18 @@ function openSyncModal(){
   for (var i=0;i<radios.length;i++){
     radios[i].addEventListener('change', function(){ showBackendFields(); });
   }
+})();
+(function(){
+  var eye=document.getElementById('s-token-eye');
+  var tok=document.getElementById('s-token');
+  if(!eye||!tok) return;
+  eye.addEventListener('click', function(){
+    var show = tok.type==='password';
+    tok.type = show ? 'text' : 'password';
+    eye.textContent = show ? '🙈' : '👁';
+    eye.title = show ? '隐藏口令' : '显示口令';
+    tok.focus();
+  });
 })();
 function updateConflictBtn(){
   var b = $('#btn-conflicts'); if (!b) return;
@@ -9208,8 +9375,10 @@ document.addEventListener('click', function(e){
         setTimeout(function(){
           document.body.classList.remove('ptr-go');
           ptr.textContent = '下拉立即同步';
-          showToast('已同步', false);
         }, 500);
+      }).catch(function(){
+        document.body.classList.remove('ptr-go');
+        ptr.textContent = '下拉立即同步';
       });
     }
     startY = -1;
@@ -10761,7 +10930,6 @@ function moTLDateMap(d){
       +(showTrack?badge(track):'')
       +'<button type="button" class="tl-hmove" data-dir="-1" title="上移">▲</button>'
       +'<button type="button" class="tl-hmove" data-dir="1" title="下移">▼</button>'
-      +(track==='omit' ? '<button type="button" class="tl-homit" data-restore="1" title="恢复到原轨道">↩</button>' : '<button type="button" class="tl-homit" title="省略（移入「忽略」格）">略</button>')
       +'<button type="button" class="tl-hdel" title="从时间线移除">✕</button></div>'
       +'<div class="tl-htitle">'+esc(c.title||'（无标题灵感）')+'</div>'
       +'<div class="tl-hbody">'+esc(c.content||'')+'</div>'
@@ -10843,15 +11011,6 @@ function moTLDateMap(d){
         moTLSave(d0); render(); if(window.__moTLPageRender) window.__moTLPageRender();
         showToast(dir<0?'已上移':'已下移', false);
       }
-      return;
-    }
-    var om=e.target.closest('.tl-homit');
-    if(om){
-      var it1=om.closest('.tl-hitem'); if(!it1) return;
-      var id1=it1.dataset.id;
-      if(om.dataset.restore){ var to1=moTLRestore(id1); showToast('已恢复到「'+moTrackName(to1)+'」', false); }
-      else { moTLOmit(id1); showToast('已省略，移入「忽略」格（卡片仍在灵感区）', false); }
-      render(); if(window.__moTLPageRender) window.__moTLPageRender();
       return;
     }
     var del=e.target.closest('.tl-hdel');
@@ -11062,9 +11221,12 @@ function moTLDateMap(d){
   function calcPerPage(){
     var w = (STAGE && STAGE.clientWidth) || 1200;
     var h = (STAGE && STAGE.clientHeight) || 320;
-    var cols = Math.max(2, Math.floor((w - 10) / 206));   // 196 卡宽 + 10 间距
-    var rows = Math.max(2, Math.floor((h - 12) / 152));   // 卡高约 140 + 间距
-    return Math.max(6, Math.min(60, cols * rows));
+    var tight = window.innerWidth <= 1200;
+    var cw = tight ? 180 : 206;                            // 手机/平板：卡片更窄
+    var chh = tight ? 123 : 152;
+    var cols = Math.max(2, Math.floor((w - 10) / cw));
+    var rows = Math.max(2, Math.floor((h - 12) / chh));
+    return Math.max(tight ? 4 : 6, Math.min(60, cols * rows));
   }
   var page = 0;
   var q = '';
@@ -11084,7 +11246,8 @@ function moTLDateMap(d){
     var d = data();
     var qq = q.trim().toLowerCase();
     return cards.filter(function(c){
-      if (fanCat && (c.category || '其他') !== fanCat) return false;
+      if (fanCat === '⭐ 收藏') { if (!c.starred) return false; }
+      else if (fanCat && (c.category || '其他') !== fanCat) return false;
       if (tlpTag && (c.tags || []).indexOf(tlpTag) < 0) return false;
       if (!showAll && inAnyTrack(c.id)) return false;
       if (qq){
@@ -11098,17 +11261,20 @@ function moTLDateMap(d){
   function tlpRenderCats(){
     var bar = document.getElementById('tlp-cat-bar');
     if (!bar) return;
-    var cnt = {}; var total = 0;
+    var cnt = {}; var total = 0; var starN = 0;
     cards.forEach(function(c){
       if (!showAll && inAnyTrack(c.id)) return;
       if (tlpTag && (c.tags || []).indexOf(tlpTag) < 0) return;
+      if (c.starred) starN++;
       var k = c.category || '其他'; cnt[k] = (cnt[k] || 0) + 1; total++;
     });
     allCatNames().forEach(function(k){ if (!(k in cnt)) cnt[k] = 0; });
     var keys = Object.keys(cnt).sort(function(a,b){ return cnt[b] - cnt[a]; });
     var AC = 'var(--accent)';
     var html = '<button class="chip' + (fanCat === '' ? ' active' : '') + '" data-tcat="" style="--cc:' + AC + '">' +
-               '<i class="cdot"></i><span class="cname">全部</span><span class="cnum">' + total + '</span></button>';
+               '<i class="cdot"></i><span class="cname">全部</span><span class="cnum">' + total + '</span></button>' +
+               '<button class="chip' + (fanCat === '⭐ 收藏' ? ' active' : '') + '" data-tcat="⭐ 收藏" style="--cc:#c9a227">' +
+               '<i class="cdot"></i><span class="cname">⭐ 收藏</span><span class="cnum">' + starN + '</span></button>';
     keys.forEach(function(k){
       var cc = tlpCatColor(k);
       html += '<button class="chip' + (fanCat === k ? ' active' : '') + '" data-tcat="' + esc(k) + '" style="--cc:' + cc + (cnt[k] ? '' : ';opacity:.45') + '">' +
@@ -11120,6 +11286,7 @@ function moTLDateMap(d){
       bar.addEventListener('click', function(e){
         var b = e.target.closest('[data-tcat]'); if (!b) return;
         fanCat = b.getAttribute('data-tcat') || '';
+        filter.cat = fanCat || '全部';
         page = 0;
         renderFan();
         try { if (typeof renderLanes === 'function') renderLanes(); } catch(err){}
@@ -11150,10 +11317,11 @@ function moTLDateMap(d){
     if (!bar.__bound){
       bar.__bound = true;
       bar.addEventListener('click', function(e){
-        if (e.target.closest('#tlp-tag-clear')){ tlpTag = ''; page = 0; fanOnlyRefresh(); return; }
+        if (e.target.closest('#tlp-tag-clear')){ tlpTag = ''; filter.tag = null; page = 0; fanOnlyRefresh(); return; }
         var b = e.target.closest('[data-ttag]'); if (!b) return;
         var t = b.getAttribute('data-ttag') || '';
         tlpTag = (tlpTag === t) ? '' : t;
+        filter.tag = tlpTag || null;
         page = 0;
         fanOnlyRefresh();
       });
@@ -11208,7 +11376,10 @@ function moTLDateMap(d){
       el.draggable = true;
       el.dataset.id = c.id;
       var trk = trackOf(c.id);
-      el.style.setProperty('--cat', tlpCatColor(c.category || '其他')); el.innerHTML = '<div class="fc-cat">' + esc(c.category || '其他') + (trk ? ' · ' + esc(moTrackName(trk)) : '') + '</div>'
+      var omitBtn = trk === 'omit'
+        ? '<button type="button" class="fc-omit" data-restore="1" title="恢复到原轨道">↩ 恢复</button>'
+        : '<button type="button" class="fc-omit" title="省略：移入「忽略」格（卡片仍在灵感区）">略</button>';
+      el.style.setProperty('--cat', tlpCatColor(c.category || '其他')); el.innerHTML = omitBtn + '<div class="fc-cat">' + esc(c.category || '其他') + (trk ? ' · ' + esc(moTrackName(trk)) : '') + '</div>'
         + '<div class="fc-title">' + esc(c.title || '（无标题）') + '</div>'
         + '<div class="fc-body">' + esc((c.content || '').slice(0, 160)) + '</div>'
         + '<div class="fc-date">' + (c.date ? '📅 ' + esc(String(c.date).slice(5)) : '📎 未标日期') + (c.timeline ? ' · ⏱ ' + esc(c.timeline) : '') + '</div>';
@@ -11275,10 +11446,7 @@ function moTLDateMap(d){
       var tagsHtml = (c.tags && c.tags.length)
         ? '<div class="sc-tags">' + c.tags.slice(0, 4).map(function(t){ return '<span class="sc-tag">#' + esc(t) + '</span>'; }).join('') + '</div>'
         : '';
-      el.innerHTML = (r.trk === 'omit'
-          ? '<button type="button" class="sc-omit" data-restore="1" title="已省略：点击恢复到原轨道">↩</button>'
-          : '<button type="button" class="sc-omit" title="省略：移入「忽略」格">略</button>')
-        + '<button type="button" class="sc-del" title="移出时间线">✕</button>'
+      el.innerHTML = '<button type="button" class="sc-del" title="移出时间线">✕</button>'
         + '<div class="sc-cat">' + esc(c.category || '其他') + '</div>'
         + tagsHtml
         + '<div class="sc-trk">' + esc(moTrackName(r.trk)) + '</div>'
@@ -11415,15 +11583,6 @@ function moTLDateMap(d){
     window._trackCache = null;
   }
   STRIP.addEventListener('click', function(e){
-    var om = e.target.closest('.sc-omit');
-    if (om){
-      var oc = om.closest('.tlp-stripcard'); if (!oc) return;
-      var oid = oc.dataset.id;
-      if (om.dataset.restore){ var to1 = moTLRestore(oid); showToast('已恢复到「' + moTrackName(to1) + '」', false); }
-      else { moTLOmit(oid); showToast('已省略，移入「忽略」格（卡片仍在灵感区）', false); }
-      SEL.delete(oid); applySel();
-      return;
-    }
     var b = e.target.closest('.sc-del');
     if (!b) return;
     var card = b.closest('.tlp-stripcard');
@@ -11436,6 +11595,26 @@ function moTLDateMap(d){
   var pv = document.getElementById('tlp-fan-prev'), nx = document.getElementById('tlp-fan-next');
   if (pv) pv.addEventListener('click', function(){ page--; renderFan(); });
   if (nx) nx.addEventListener('click', function(){ page++; renderFan(); });
+  /* 移动端：在牌堆区左右滑直接翻页（不与卡片拖拽冲突：横向位移 > 70 且纵向 < 40 才触发） */
+  (function(){
+    var st = document.getElementById('tlp-fanstage'); if (!st || !window.matchMedia) return;
+    var sx = 0, sy = 0, tm = 0, tracking = false;
+    st.addEventListener('touchstart', function(e){
+      if (e.touches.length !== 1) { tracking = false; return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; tm = Date.now(); tracking = true;
+    }, { passive: true });
+    st.addEventListener('touchmove', function(e){
+      if (!tracking || e.touches.length !== 1) return;
+      if (Math.abs(e.touches[0].clientY - sy) > 60) tracking = false; // 纵向滚动优先
+    }, { passive: true });
+    st.addEventListener('touchend', function(e){
+      if (!tracking || e.changedTouches.length !== 1) { tracking = false; return; }
+      tracking = false;
+      var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+      if (Date.now() - tm > 600 || Math.abs(dx) < 70 || Math.abs(dy) > 40) return;
+      if (dx < 0) { if (nx && !nx.disabled) nx.click(); } else { if (pv && !pv.disabled) pv.click(); }
+    }, { passive: true });
+  })();
   var qs = document.getElementById('tlp-fan-search');
   if (qs) qs.addEventListener('input', function(){ q = this.value; page = 0; renderFan(); });
   var all = document.getElementById('tlp-fan-all');
@@ -11480,6 +11659,15 @@ function moTLDateMap(d){
     applySel();
   }
   PAGE.addEventListener('click', function(e){
+    var om = e.target.closest('.fc-omit');
+    if (om){
+      var oc = om.closest('.tlp-fancard'); if (!oc) return;
+      var oid = oc.dataset.id;
+      if (om.dataset.restore){ var to = moTLRestore(oid); showToast('已恢复到「' + moTrackName(to) + '」', false); }
+      else { moTLOmit(oid); showToast('已省略，移入「忽略」格（卡片仍在灵感区）', false); }
+      SEL.delete(oid); applySel();
+      return;
+    }
     var cardEl = e.target.closest('.tlp-fancard, .tlp-stripcard');
     if (e.target.closest('#tlp-bulk')) return;
     if (cardEl){
@@ -11609,6 +11797,7 @@ function moTLDateMap(d){
     ED.hidden = false;
   }
   PAGE.addEventListener('dblclick', function(e){
+    if (e.target.closest('.fc-omit')) return;
     var cardEl = e.target.closest('.tlp-fancard, .tlp-stripcard');
     if (!cardEl || !ED) return;
     var c = findCard(cardEl.dataset.id); if (!c) return;
@@ -11814,6 +12003,20 @@ function moTLDateMap(d){
   });
   window.__moTLFanRefresh = refresh;
   window.__moTLOpenFan = function(){ lastKey = ''; refresh(); };
+  /* v154：灵感模式与时间线共用同一份分类/标签筛选 */
+  window.__moTLSyncFromIdea = function(){
+    try{
+      fanCat = (filter.cat && filter.cat !== '全部') ? filter.cat : '';
+      tlpTag = filter.tag || '';
+      page = 0;
+    }catch(e){}
+  };
+  window.__moTLSyncToIdea = function(){
+    try{
+      filter.cat = fanCat || '全部';
+      filter.tag = tlpTag || null;
+    }catch(e){}
+  };
   refresh();
 })();
 
@@ -12127,6 +12330,7 @@ window.addEventListener('keydown', function(e){
     return row;
   }
   function open(){
+    ensureCatsFromCards();
     listEl.innerHTML='';
     CATS.forEach(function(c,idx){ buildRow(c, idx); });
     modal.classList.add('show');
@@ -12989,6 +13193,7 @@ window.addEventListener('keydown', function(e){
   };
   function switchMode(m){
     if(m===curMode) return;
+    var prevMode = curMode;
     if(window.__waClose && typeof wbFlushSave==='function' && document.getElementById('write-app') && !document.getElementById('write-app').classList.contains('wa-hidden')){ try{ wbFlushSave(); }catch(e){} }
     curMode=m;
     window.__curMode=m;
@@ -13016,6 +13221,8 @@ window.addEventListener('keydown', function(e){
       if(relOpen) closeRel();
       document.body.style.overflow='';
       if(window.__waClose) window.__waClose();
+      if(prevMode==='tl' && window.__moTLSyncToIdea) window.__moTLSyncToIdea();
+      try{ render(); }catch(e){}
     }else if(m==='rel'){
       if(window.__waClose) window.__waClose();
       openRel();
@@ -13023,6 +13230,7 @@ window.addEventListener('keydown', function(e){
       if(relOpen) closeRel();
       if(window.__waClose) window.__waClose();
       document.body.style.overflow='';
+      if(window.__moTLSyncFromIdea) window.__moTLSyncFromIdea();
       if(window.__moTLOpen) window.__moTLOpen();
     }else if(m==='write'){
       if(relOpen) closeRel();
@@ -14680,6 +14888,25 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     <select id="wa-book" title="选择作品"></select>
     <button type="button" class="btn ghost" id="wa-new-book" title="新建一部小说作品">＋ 新作品</button>
     <span class="wa-flex"></span>
+    <div id="wa-font-ctl" class="wa-font-ctl">
+      <button type="button" id="wa-font-minus" title="缩小正文字号">A−</button>
+      <span id="wa-font-val">15</span>
+      <button type="button" id="wa-font-plus" title="放大正文字号">A＋</button>
+      <select id="wa-font-family" title="正文字体">
+          <option value="">默认</option>
+          <option value="KaiTi,'楷体'">楷体</option>
+          <option value="SimSun,'宋体'">宋体</option>
+          <option value="SimHei,'黑体'">黑体</option>
+          <option value="YouYuan,'幼圆'">幼圆</option>
+          <option value="LiSu,'隶书'">隶书</option>
+          <option value="STXingkai,'华文行楷'">行楷</option>
+          <option value="STXinwei,'华文新魏'">新魏</option>
+          <option value="'Noto Serif SC','Source Han Serif SC','SimSun',serif">思源宋体</option>
+          <option value="'Noto Sans SC','Source Han Sans SC','Microsoft YaHei',sans-serif">思源黑体</option>
+          <option value="FangSong,'仿宋'">仿宋</option>
+          <option value="'Microsoft YaHei','微软雅黑'">雅黑</option>
+      </select>
+    </div>
     <span id="wa-hotbar" class="wa-hotbar"><button type="button" class="wa-btn-mini" id="wa-hot-tree" title="目录">☰ 目录</button><button type="button" class="wa-btn-mini" id="wa-hot-side" title="写作助手">📎 助手</button><button type="button" class="wa-btn-mini" id="wa-hot-dock" title="功能区">⋯ 功能</button></span>
 <span id="wa-status" class="wa-status"></span>
     <span class="wa-topbar-actions">
@@ -14698,25 +14925,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       <div id="wa-tree-list"></div>
     </aside>
     <main id="wa-editor">
-      <div id="wa-font-ctl" class="wa-font-ctl">
-        <button type="button" id="wa-font-minus" title="缩小正文字号">A−</button>
-        <span id="wa-font-val">15</span>
-        <button type="button" id="wa-font-plus" title="放大正文字号">A＋</button>
-        <select id="wa-font-family" title="正文字体">
-          <option value="">默认</option>
-          <option value="KaiTi,'楷体'">楷体</option>
-          <option value="SimSun,'宋体'">宋体</option>
-          <option value="SimHei,'黑体'">黑体</option>
-          <option value="YouYuan,'幼圆'">幼圆</option>
-          <option value="LiSu,'隶书'">隶书</option>
-          <option value="STXingkai,'华文行楷'">行楷</option>
-          <option value="STXinwei,'华文新魏'">新魏</option>
-          <option value="'Noto Serif SC','Source Han Serif SC','SimSun',serif">思源宋体</option>
-          <option value="'Noto Sans SC','Source Han Sans SC','Microsoft YaHei',sans-serif">思源黑体</option>
-          <option value="FangSong,'仿宋'">仿宋</option>
-          <option value="'Microsoft YaHei','微软雅黑'">雅黑</option>
-        </select>
-      </div>
       <div id="wa-editor-empty" class="wa-empty">
         <div class="wa-empty-icon">📖</div>
         <div class="wa-empty-t">选择一部作品开始创作</div>
@@ -14749,6 +14957,29 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         <button type="button" class="wa-dock-btn wa-dock-mode" data-m="idea" title="切回灵感模式">💡 灵感</button>
         <button type="button" class="wa-dock-btn wa-dock-mode on" data-m="write" title="写作模式">✍ 写作</button>
         <button type="button" class="wa-dock-btn wa-dock-mode" data-m="rel" title="切到脉络模式">🕸 脉络</button>
+        <button type="button" class="wa-dock-btn wa-dock-mode" data-m="tl" title="切到剧情时间线">⏳ 时间线</button>
+      </div>
+      <div class="wa-dock-label wa-font-group-label">正文</div>
+      <div class="wa-dock-group wa-font-group">
+        <div class="wa-dock-fontrow">
+          <button type="button" class="wa-dock-btn wa-fs-btn" data-fs="-1" title="缩小字号">A−</button>
+          <span class="wa-fs-val" id="wa-font-val2">15</span>
+          <button type="button" class="wa-dock-btn wa-fs-btn" data-fs="1" title="放大字号">A＋</button>
+        </div>
+        <select id="wa-font-family2" class="wa-dock-fontsel" title="正文字体">
+          <option value="">默认</option>
+          <option value="KaiTi,'楷体'">楷体</option>
+          <option value="SimSun,'宋体'">宋体</option>
+          <option value="SimHei,'黑体'">黑体</option>
+          <option value="YouYuan,'幼圆'">幼圆</option>
+          <option value="LiSu,'隶书'">隶书</option>
+          <option value="STXingkai,'华文行楷'">行楷</option>
+          <option value="STXinwei,'华文新魏'">新魏</option>
+          <option value="'Noto Serif SC','Source Han Serif SC','SimSun',serif">思源宋体</option>
+          <option value="'Noto Sans SC','Source Han Sans SC','Microsoft YaHei',sans-serif">思源黑体</option>
+          <option value="FangSong,'仿宋'">仿宋</option>
+          <option value="'Microsoft YaHei','微软雅黑'">雅黑</option>
+        </select>
       </div>
       <div class="wa-dock-label">写作</div>
       <div class="wa-dock-group">
@@ -14940,6 +15171,11 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     try{ updateStatus(WB.books.length?('共 '+WB.books.length+' 部作品'):''); }catch(e){}
     return true;
   };
+  /* 写作台整体刷新：快照/备份/云端恢复后由主脚本 __writeRefresh 调用，重建书册选择/目录/正文/侧栏 */
+  window.__writeRefresh = function(){
+    try{ renderBookSel(); renderTree(); renderEditor(); renderSide(); }catch(e){}
+    try{ updateStatus(WB.books.length?('共 '+WB.books.length+' 部作品'):''); }catch(e){}
+  };
   /* 逐章合并（局域网/云端增量拉取用）：同 id 章节比 updatedAt 取新，双方独有章节都保留；
      只有实质变化才标脏回推，避免"整本 LWW 一拉就把另一端刚写的新章节覆盖掉"。
      注：删除仍以整本整体替换（备份恢复/导入）为准，逐章合并不删任何一侧的章节，优先保正文不丢。 */
@@ -14998,6 +15234,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   var app=$('write-app'), bookSel=$('wa-book'), treeEl=$('wa-tree-list'), statusEl=$('wa-status');
   var editorEmpty=$('wa-editor-empty'), editorFull=$('wa-editor-full');
   var chapTitle=$('wa-chap-title'), chapBody=$('wa-chap-body'), chapMeta=$('wa-chap-meta'), chapFoot=$('wa-chap-foot');
+  var _waLastChap=null;
   var side=$('wa-side'); var sideBody=$('wa-side-body');
   /* 写作助手：读灵感卡片库（自包含，IndexedDB 'cards' 优先，localStorage 兜底） */
   function wbIdeasAsync(cb){
@@ -15426,7 +15663,11 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var t=Number(c.target)||0;
     if(t>0){ pw.classList.remove('wa-hidden'); pg.style.width=Math.min(100,Math.round(wc/t*100))+'%'; pg.title=wc+'/'+t; }
     else { pw.classList.add('wa-hidden'); pg.style.width='0'; }
-    chapFoot.innerHTML='<span class="wa-wc">字数 <b>'+wc+'</b><span class="wa-wc-more" id="wa-wc-more"></span></span>'+
+    var _cls=b.chaps||[], _ci=-1;
+    for(var _i=0;_i<_cls.length;_i++){ if(_cls[_i].id===c.id){ _ci=_i; break; } }
+    chapFoot.innerHTML='<button type="button" class="wa-foot-btn wa-foot-nav" id="wa-prev-chap" title="上一章"'+(_ci<=0?' disabled':'')+'>◀</button>'+
+      '<button type="button" class="wa-foot-btn wa-foot-nav" id="wa-next-chap" title="下一章"'+(_ci<0||_ci>=_cls.length-1?' disabled':'')+'>▶</button>'+
+      '<span class="wa-wc">字数 <b>'+wc+'</b><span class="wa-wc-more" id="wa-wc-more"></span></span>'+
       '<span class="wa-target">目标 <input id="wa-target-input" type="number" min="0" value="'+(t||'')+'" placeholder="0"> 字'+
         '<span class="wa-target-left" id="wa-target-left">'+(t>0?(t>wc?'还差 '+(t-wc)+' 字':'已达标 ✓'):'')+'</span></span>'+
       '<span id="wa-save-state">已自动保存</span>'+
@@ -15444,7 +15685,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       chapTitle.value=c.title||'';
       chapTitle.placeholder='';
       if(_wbHist && _wbHist.chap!==c.id) wbHistReset(c);   /* 切章才重置撤销栈，同一章重渲染保留历史 */
+      var _sameChap=(typeof _waLastChap!=='undefined' && _waLastChap===c.id);
       chapBody.innerHTML=wbContentToHtml(c.content||''); if(window.__waSpeedReset) window.__waSpeedReset();
+      _waLastChap=c.id;
+      if(!_sameChap){ chapBody.scrollTop=0; chapBody.scrollLeft=0; }
       renderChapMeta(b,c);
       return;
     }
@@ -16208,6 +16452,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
   chapFoot.addEventListener('click', function(e){
     var b=wbCur(), c=wbCurChap(); if(!b||!c) return;
+    if(e.target.id==='wa-prev-chap'||e.target.id==='wa-next-chap'){
+      var list=b.chaps||[], idx=-1;
+      for(var i=0;i<list.length;i++){ if(list[i].id===c.id){ idx=i; break; } }
+      var to=idx+(e.target.id==='wa-prev-chap'?-1:1);
+      if(idx<0||to<0||to>=list.length){ wbToast(to<0?'已经是第一章':'已经是最后一章'); return; }
+      selectChap(list[to].id);
+      return;
+    }
     if(e.target.id==='wa-pub'){
       c.status=c.status==='published'?'draft':'published'; c.updatedAt=Date.now(); wbSave();
       renderTree(); renderChapMeta(b,c);
@@ -16257,6 +16509,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       v=Math.max(12,Math.min(26,v));
       body.style.fontSize=v+'px';
       var val=document.getElementById('wa-font-val'); if(val) val.textContent=v;
+      var val2=document.getElementById('wa-font-val2'); if(val2) val2.textContent=v;
       try{ localStorage.setItem(KEY_FS,String(v)); }catch(e){}
     }
     function setFF(ff){
@@ -16264,13 +16517,20 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       try{ localStorage.setItem(KEY_FF,ff||''); }catch(e){}
     }
     var minus=document.getElementById('wa-font-minus'), plus=document.getElementById('wa-font-plus'), fam=document.getElementById('wa-font-family');
+    var fam2=document.getElementById('wa-font-family2');
+    document.querySelectorAll('.wa-fs-btn').forEach(function(btn){
+      btn.addEventListener('click', function(){ setFS(curFS()+Number(btn.getAttribute('data-fs')||0)); });
+    });
+    if(fam2){
+      fam2.addEventListener('change', function(){ setFF(fam2.value); if(fam) fam.value=fam2.value; });
+    }
     if(minus) minus.addEventListener('click', function(){ setFS(curFS()-1); });
     if(plus) plus.addEventListener('click', function(){ setFS(curFS()+1); });
     if(fam){
-      fam.addEventListener('change', function(){ setFF(fam.value); });
+      fam.addEventListener('change', function(){ setFF(fam.value); if(fam2) fam2.value=fam.value; });
       try{
         var savedFF=localStorage.getItem(KEY_FF);
-        if(savedFF){ fam.value=savedFF; setFF(savedFF); }
+        if(savedFF){ fam.value=savedFF; if(fam2) fam2.value=savedFF; setFF(savedFF); }
       }catch(e){}
     }
     try{
@@ -16877,6 +17137,153 @@ header{backdrop-filter:blur(14px) saturate(1.15);-webkit-backdrop-filter:blur(14
   };
   var sx=document.getElementById('btn-sync-x');
   if(sx) sx.addEventListener('click', function(){ var m=document.getElementById('sync-modal'); if(m) m.classList.remove('show'); });
+})();
+</script>
+
+<style id="mx-v153-mobile">
+/* ===== v153 移动端时间线：单屏收口、筛选条横滑、牌堆/卡条不再互相压叠 ===== */
+@media (max-width:1200px){
+  /* 浏览器地址栏可伸缩时用动态视口，避免底部卡条被系统栏截掉 */
+  @supports (height:100dvh){#tl-page{height:100dvh;bottom:auto}}
+  .tlp-head{padding:8px 12px;gap:6px 8px;align-items:center}
+  .tlp-title{font-size:15px;letter-spacing:1px;flex:none}
+  .tlp-tabs{padding:2px;gap:1px;flex:none;max-width:calc(100% - 128px);overflow-x:auto;scrollbar-width:none}
+  .tlp-tabs::-webkit-scrollbar{display:none}
+  .tlp-tabs button{font-size:11.5px;padding:4px 8px}
+  .tlp-actions{width:100%;margin-left:0;order:3;display:flex;flex-wrap:nowrap;justify-content:flex-start!important;overflow-x:auto;overflow-y:hidden;gap:6px;padding:1px 0 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tlp-actions::-webkit-scrollbar{display:none}
+  .tlp-actions>*{flex:0 0 auto}
+  .tlp-actions .btn{padding:5px 9px;font-size:11.5px;white-space:nowrap}
+  .tlp-modes button{font-size:11px;padding:4px 7px}
+
+  /* 上半牌堆：允许收缩，内容只在 stage 内滚，不再溢出到卡条上 */
+  #tlp-fanwrap{min-height:0;overflow:hidden;padding:6px 12px 2px;gap:4px}
+  .tlp-fanbar{flex-wrap:wrap;gap:5px 8px;font-size:11px;align-items:center;padding:0 0 2px}
+  .tlp-fanbar b{font-size:13px;flex:none}
+  .tlp-fanbar input{min-width:0;width:auto;max-width:340px;flex:1 1 160px;height:28px;font-size:11.5px;padding:3px 8px}
+  .tlp-fanbar label{font-size:10.5px;gap:3px;white-space:nowrap}
+  .tlp-fanbar #tlp-fan-count{font-size:10.5px;white-space:nowrap}
+  .tlp-fanbar > span[style*="margin-left:auto"]{display:none!important}
+  .tlp-catbar,.tlp-tagbar{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;gap:5px;padding:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tlp-catbar::-webkit-scrollbar,.tlp-tagbar::-webkit-scrollbar{display:none}
+  .tlp-catbar > *,.tlp-tagbar > *{flex:0 0 auto}
+  .tlp-catbar .chip{padding:3px 7px;font-size:10.5px;height:26px}
+  .tlp-catbar .chip .cnum{font-size:9px;padding:0 4px;min-width:12px}
+  #tlp-fanstage{flex:1 1 auto!important;min-height:0!important;height:auto!important;padding:2px 2px 4px!important;overscroll-behavior:contain}
+  #tlp-fan{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))!important;gap:8px}
+  .tlp-fancard{min-height:106px!important;max-height:118px!important;padding:7px 9px;overflow:hidden}
+  .tlp-fancard .fc-body{-webkit-line-clamp:2}
+  .tlp-fannav{flex:0 0 auto;padding:2px 0;gap:6px}
+  .tlp-fannav button{padding:3px 10px;font-size:11.5px}
+  .tlp-fannav .pg{font-size:10.5px;min-width:0;white-space:nowrap}
+
+  /* 下半卡条：固定占比、内部滚动，head 两行不换行 */
+  #tlp-stripwrap{flex:0 0 auto!important;box-sizing:border-box;min-height:0;max-height:200px!important;padding:4px 12px calc(6px + env(safe-area-inset-bottom));overflow:hidden}
+  .tlp-striphead{padding:0 0 3px;gap:4px 8px;font-size:11px;align-items:center}
+  .tlp-striphead b{font-size:12.5px}
+  .tlp-striphead .tlp-strip-indep{display:none}
+  #tlp-strip-count{font-size:10.5px}
+  .tlp-striphead > span[style*="margin-left:auto"]{display:none!important}
+  .tlp-striphead .lnk{font-size:10px;padding:1px 7px}
+  #tlp-strip-cats{flex-basis:100%;order:2;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:3px 0 2px;gap:5px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  #tlp-strip-cats::-webkit-scrollbar{display:none}
+  #tlp-strip-cats .chip{flex:0 0 auto;height:24px;font-size:10px;padding:2px 6px}
+  #tlp-strip-cats .chip .cnum{font-size:8.5px;padding:0 4px;min-width:11px}
+  #tlp-layout{order:1;margin-left:auto;font-size:10.5px;padding:3px 20px 3px 8px}
+  #tlp-export-md,#tlp-export-csv{display:none}
+  #tlp-strip-restore{font-size:10px;padding:1px 6px}
+  #tlp-strip{flex:0 0 120px;min-height:120px;padding:4px 2px;overscroll-behavior:contain}
+  .tlp-stripcard{width:190px;padding:6px 8px;overflow:hidden}
+  .tlp-stripcard .sc-title{font-size:12.5px;-webkit-line-clamp:2}
+  .tlp-stripcard .sc-body{display:none}
+  .tlp-stripcard .sc-del{top:2px;font-size:13px;line-height:1;padding:4px 6px}
+  #tlp-strip.lay-grid,#tlp-strip.lay-col{overflow-y:auto}
+}
+@media (max-width:600px){
+  .tlp-head{padding:7px 10px;gap:5px 6px}
+  .tlp-title{font-size:14px;letter-spacing:.5px}
+  .tlp-tabs button{font-size:10.5px;padding:3px 6px}
+  .tlp-actions .btn{font-size:10.5px;padding:5px 8px}
+  .tlp-modes button{font-size:10.5px}
+  .tlp-fanbar b{display:none!important}
+  .tlp-fanbar input{flex-basis:90px}
+  #tlp-fan{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:7px}
+  .tlp-fancard{min-height:104px!important;max-height:132px!important}
+  .tlp-fancard .fc-title{font-size:12px}
+  .tlp-fancard .fc-body{font-size:11px;line-height:1.35;-webkit-line-clamp:2}
+  .tlp-fancard .fc-date{font-size:9.5px}
+  .tlp-fancard .fc-cat{font-size:9px;padding:1px 5px}
+  .tlp-fannav .pg{font-size:9.5px}
+  #tlp-stripwrap{flex:0 0 auto!important;max-height:200px!important}
+  .tlp-stripcard{width:168px}
+  .tlp-striphead b{font-size:12px}
+  .tlp-striphead .lnk{display:none}
+  #tlp-strip-cats .chip{font-size:9.5px}
+}
+
+/* 移动端功能区：默认收起，平板改右侧窄抽屉，手机改底部抽屉 */
+@media (max-width:600px){
+  #dock-panel{top:auto!important;left:0!important;right:0!important;bottom:0!important;width:auto!important;max-width:100vw!important;max-height:76dvh!important;border-radius:16px 16px 0 0!important;border-bottom:0!important;box-shadow:0 -12px 36px rgba(0,0,0,.28)!important;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  #dock-panel .dock-handle{padding:10px 14px}
+  #dock-panel .dock-body{padding:10px 12px 16px}
+}
+@media (min-width:601px) and (max-width:1200px){
+  #dock-panel{width:min(286px,78vw);top:76px;max-height:calc(100dvh - 86px)}
+}
+
+/* v153：横屏手机高度过短时改为整页滚动，避免牌堆区被压成一条 */
+@media (max-height:520px) and (orientation:landscape){
+  #tl-page{height:auto!important;max-height:100dvh;overflow-y:auto!important;overflow-x:hidden!important}
+  #tlp-fanwrap{flex:0 0 400px!important;min-height:400px}
+  #tlp-fanstage{min-height:200px!important}
+  #tlp-stripwrap{flex:0 0 auto!important;max-height:none!important}
+}
+/* v153：手机端横向筛选条右侧渐隐，提示可以横滑 */
+@media (max-width:1200px){
+  .tlp-catbar,.tlp-tagbar,#tlp-strip-cats{
+    padding-right:22px;
+    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent 100%);
+    mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent 100%);
+  }
+}
+@media (max-width:600px){
+  .tlp-actions{
+    padding-right:22px;
+    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent 100%);
+    mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent 100%);
+  }
+}
+
+/* v155：手机上编辑器改单列并收起灵感推荐侧栏，避免分类 chips 被 300px 侧栏挤成竖排 */
+@media (max-width:600px){
+  #editor .modal{flex-direction:column;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+  #editor .ed-main{width:100%;padding:14px 12px calc(14px + env(safe-area-inset-bottom));overflow-y:auto}
+  #editor .ed-inspire{display:none!important}
+  #editor h3{font-size:16px;margin:0 0 8px}
+  #editor .modal .cat-picker{flex:0 0 auto;max-height:none;overflow:visible;padding-right:0}
+  #editor .modal-actions .btn{min-width:68px;white-space:nowrap}
+}
+
+/* v153：超窄手机（≤380）牌堆头单行横滑，卡条卡宽收窄以完整显示两张 */
+@media (max-width:380px){
+  .tlp-fanbar{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;gap:6px}
+  .tlp-fanbar::-webkit-scrollbar{display:none}
+  .tlp-fanbar input{flex:1 1 100px}
+  .tlp-fanbar>b{flex:none}
+  .tlp-stripcard{width:150px!important}
+  #tlp-fan-count{display:none!important}
+}
+</style>
+
+<script>
+/* v153：移动端首次进入时收起浮动功能区，避免默认遮挡牌堆/时间线 */
+(function(){
+  try{
+    var p=document.getElementById('dock-panel');
+    if(!p) return;
+    var touch=window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+    if((touch||window.innerWidth<=900) && window.innerWidth<=1200){ p.classList.add('hidden'); }
+  }catch(e){}
 })();
 </script>
 </body>
