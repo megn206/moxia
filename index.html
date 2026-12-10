@@ -3188,7 +3188,8 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
       </span>
       <button class="btn ghost" id="tlp-quick" title="时间线快捷功能">⏳ 快捷</button>
       <button class="btn ghost" id="tlp-dock-toggle" title="打开 / 收起功能区">🛠 功能区</button>
-      <button class="btn ghost" id="tlp-sort" title="按剧情日期一键排序">📅 按日期排</button>
+      <select class="btn ghost tlp-laysel" id="tlp-sort-sel" title="时间线排列方式" aria-label="时间线排列方式"></select>
+      <button class="btn ghost" id="tlp-sort" title="按当前所选方式一键排序">📅 按日期排</button>
       <button class="btn ghost" id="tlp-back">← 返回灵感</button>
     </span>
   </div>
@@ -3304,7 +3305,8 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
       <div id="dock-tl" hidden>
       <div class="dock-sec">⏳ 时间线</div>
       <select class="btn ghost tlp-laysel" id="dock-tl-layout" title="卡片排列方式" aria-label="卡片排列方式"><option value="row">排列：横排一行</option><option value="grid">排列：网格多行</option><option value="col">排列：纵列到底</option></select>
-      <button class="btn ghost" id="dock-tl-sort" title="按剧情日期一键排序">📅 按日期排</button>
+      <select class="btn ghost tlp-laysel" id="dock-tl-sort-sel" title="时间线排列方式" aria-label="时间线排列方式"></select>
+      <button class="btn ghost" id="dock-tl-sort" title="按当前所选方式一键排序">📅 按日期排</button>
       <button class="btn ghost" id="dock-tl-md" title="导出当前时间线为 Markdown">⬇ 导出 MD</button>
       <button class="btn ghost" id="dock-tl-csv" title="导出当前时间线为 CSV">⬇ 导出 CSV</button>
       <button class="btn ghost" id="dock-tl-undated" title="切换：牌堆只显示未入线的 / 显示全部">👁 显示全部卡片</button>
@@ -3954,6 +3956,29 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
         </div>
         <div class="sett-hint">导出：全部卡片 + 书册 + 设置打包成一个 .json 文件；导入：用它整体恢复（会替换当前数据，导入前请先导出一份）。</div>
         <button type="button" class="btn ghost" id="btn-set-md">📄 导出全部卡片 Markdown</button>
+      </div>
+      <div class="sett-group">
+        <div class="sett-title">🛟 退出自动备份</div>
+        <label class="sett-exp-toggle" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="checkbox" id="s-exitbak" style="accent-color:var(--accent);margin-top:3px">
+          <span style="font-size:13px;line-height:1.6">关闭 / 刷新 / 切走页面时自动备份一份，后台每分钟再兜底一次<br><span class="sett-hint" style="margin:0">只保留最新一份，每次直接覆盖旧的，不占额外空间。</span></span>
+        </label>
+        <div class="row2" style="gap:6px">
+          <button type="button" class="btn ghost" id="btn-exitbak-now">🛟 立即备份一次</button>
+          <button type="button" class="btn ghost" id="btn-exitbak-restore">↩ 从退出备份恢复</button>
+        </div>
+        <button type="button" class="btn ghost" id="btn-exitbak-export" style="width:100%">⬇ 把这份退出备份导出成 .json</button>
+        <div class="sett-hint" id="s-exitbak-state">还没有退出备份</div>
+      </div>
+      <div class="sett-group">
+        <div class="sett-title">🗂 备份到电脑上的文件</div>
+        <div class="sett-hint">指定一个 .json 文件后，每 3 分钟（有改动时）自动覆盖写同一份，退出时再补一次。文件在浏览器之外，清浏览器数据也不怕，能直接放进网盘同步。</div>
+        <div class="row2" style="gap:6px">
+          <button type="button" class="btn ghost" id="btn-filebk-pick">📂 选择保存位置</button>
+          <button type="button" class="btn ghost" id="btn-filebk-write">💾 立即写入</button>
+        </div>
+        <button type="button" class="btn ghost" id="btn-filebk-off" style="width:100%" hidden>解除这个文件的自动写入</button>
+        <div class="sett-hint" id="s-filebk-state">未设置</div>
       </div>
       <div class="sett-group">
         <div class="sett-title">🕘 本地历史快照</div>
@@ -9467,7 +9492,7 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
     {icon:'🏷', name:'作品信息卡', desc:'给书册写书名 / 笔名 / 简介，导出时带上。', run:openBookInfo},
     {icon:'✨', name:'AI 设置', desc:'配置 DeepSeek / 豆包 / 本地 Ollama 接入，脉络「理解」与续写润色都用它。', run:function(){ closeTools(); setTimeout(openAiModal, 100); }},
     {icon:'📊', name:'灵感统计', desc:'各分类数量、占比与时间分布，掌握创作全貌。', run:function(){ closeTools(); openStats(); }},
-    {icon:'⚙️', name:'设置中心', desc:'数据备份导入导出、本地快照回滚、快捷键说明、危险区清理。', run:function(){ openTools(); showArea('tool-settings'); renderSnapshots(); }},
+    {icon:'⚙️', name:'设置中心', desc:'数据备份导入导出、本地快照回滚、快捷键说明、危险区清理。', run:function(){ openTools(); showArea('tool-settings'); renderSnapshots(); if (window.__exitBakRender) window.__exitBakRender(); }},
     {icon:'📥', name:'导出当前筛选', desc:'把当前搜索 / 筛选结果导出为 Markdown 文件，方便整理迁移。', run:function(){ closeTools(); setTimeout(exportMdFiltered, 120); }}
   ];
 
@@ -10842,7 +10867,15 @@ function moTLSort(track){
 }
 /* ==== v142 时间线排序方式扩展（9 种，可记忆）==== */
 var TL_SORT_MODES=[
-  {id:'date',name:'剧情日期（正序）'}
+  {id:'date',name:'📅 日期早→晚'},
+  {id:'dateDesc',name:'📅 日期晚→早'},
+  {id:'random',name:'🎲 随机排列'},
+  {id:'timeline',name:'🔢 时间标记序号'},
+  {id:'created',name:'🕐 创建早→晚'},
+  {id:'createdDesc',name:'🕐 创建晚→早'},
+  {id:'updatedDesc',name:'✏️ 最近更新优先'},
+  {id:'title',name:'🔤 标题排序'},
+  {id:'cat',name:'🏷 分类分组'}
 ];
 var TL_SORT_KEY='moxia-tl-sort-mode';
 function tlSortMode(){
@@ -12296,6 +12329,270 @@ function moTLDateMap(d){
     if(window.__writeRefresh) window.__writeRefresh();
     showToast('已清空，共移除 '+list.length+' 张卡片', false);
   });
+})();
+
+/* ---------- 退出自动备份（单槽位：只留最新一份，每次退出覆盖旧的） ---------- */
+(function(){
+  var IDB_KEY = 'exitbackup';              /* IndexedDB 里只有一个固定槽位，写入即覆盖 */
+  var ON_KEY  = 'moxia-exitbak-on';        /* '1' 开 / '0' 关，默认开 */
+  var META_KEY2 = 'moxia-exitbak-meta';    /* 只记时间和张数，给设置中心显示用 */
+  var lastWrite = 0, lastSig = '';
+  function enabled(){ try{ return localStorage.getItem(ON_KEY)!=='0'; }catch(e){ return true; } }
+  function setEnabled(v){ try{ localStorage.setItem(ON_KEY, v?'1':'0'); }catch(e){} }
+  function readMeta(){ try{ return JSON.parse(localStorage.getItem(META_KEY2)||'null'); }catch(e){ return null; } }
+  function writeMeta(m){ try{ localStorage.setItem(META_KEY2, JSON.stringify(m)); }catch(e){} }
+  function fmt(t){ var d=new Date(t), p=function(n){ return String(n).padStart(2,'0'); };
+    return (d.getMonth()+1)+'月'+d.getDate()+'日 '+p(d.getHours())+':'+p(d.getMinutes()); }
+  function collect(){
+    var wb=null; try{ if (typeof window.__wbGet==='function') wb=window.__wbGet(); }catch(e){}
+    return { v:1, t:Date.now(), n:(cards||[]).length, cards:cards,
+      meta:(typeof metaSnap==='function')?metaSnap():null,
+      wb:wb,
+      tl:(function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-order')||'null'); }catch(e){ return null; } })(),
+      tlTracks:(function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-tracks')||'null'); }catch(e){ return null; } })() };
+  }
+  /* 数据指纹：卡片时间戳 + 设置内容摘要，没变就不重复写盘 */
+  function sig(){
+    var s=''; try{ s=cardsSig(); }catch(e){ s=String((cards||[]).length); }
+    var m=''; try{ m=JSON.stringify(metaSnap()); }catch(e){}
+    return s+'#'+m.length+'#'+m;
+  }
+  /* mode: 'tick' 后台兜底（60 秒节流）· 'exit' 离开页面 · 'force' 手动 / true */
+  function doBackup(mode){
+    mode = (mode===true) ? 'force' : (mode || 'exit');
+    return new Promise(function(resolve){
+      try{
+        if (!enabled()) return resolve(false);
+        if (!DB || typeof idbSet!=='function') return resolve(false);
+        var now = Date.now();
+        if (mode==='tick' && lastWrite && now-lastWrite < 60000) return resolve(false);  /* 后台兜底最多一分钟一份，别把事务堆起来 */
+        var s = sig();
+        if (mode!=='force' && lastWrite && s===lastSig) return resolve(false);          /* 数据没动过，旧的那份就是最新的 */
+        lastWrite = now; lastSig = s;
+        var snap = collect();
+        idbSet(IDB_KEY, snap).then(function(){
+          writeMeta({ t:snap.t, n:snap.n });      /* 写盘成功才记时间，避免"说备份了其实没写成" */
+          renderState(); resolve(true);
+        }, function(){ resolve(false); });
+      }catch(e){ resolve(false); }
+    });
+  }
+  window.__exitBackupNow = doBackup;
+  function forceSnap(){
+    try{ var arr=snapIndexRead(); arr.unshift({t:Date.now(), n:cards.length, data:cards}); snapStore(arr, Date.now()); }catch(e){}
+  }
+  function restore(){
+    idbGet(IDB_KEY).then(function(rec){
+      if (!rec || !Array.isArray(rec.cards)){ showToast('还没有退出备份，先关闭或刷新一次页面就会生成', false); return; }
+      if (!confirm('用 ' + fmt(rec.t) + ' 的退出备份（' + rec.cards.length + ' 张卡片）覆盖当前全部数据？\n恢复前会先把当前数据存一份本地快照。')) return;
+      forceSnap();
+      cards = rec.cards;
+      try{ localStorage.removeItem(CUR_BOOK_KEY); }catch(e){}
+      if (rec.meta && typeof metaApply==='function'){
+        try{ metaApply(rec.meta, Date.now()); }catch(e){}
+        if (typeof setMetaBase==='function'){ try{ setMetaBase(rec.meta, Date.now()); }catch(e){} }
+      }
+      if (rec.wb && typeof window.__wbApply==='function'){
+        try{ window.__wbApply(rec.wb); }catch(e){}
+        if (typeof setWbSyncBase==='function'){ try{ setWbSyncBase(rec.wb, Date.now()); }catch(e){} }
+      }
+      if (rec.tlTracks && typeof rec.tlTracks==='object'){
+        try{ localStorage.setItem('moxia-tl-tracks', JSON.stringify(rec.tlTracks)); window._trackCache=null;
+             if (window.__moTLRefresh) window.__moTLRefresh();
+             if (typeof setTLSyncDirty==='function') setTLSyncDirty(true); }catch(e){}
+      }
+      if (Array.isArray(rec.tl)){ try{ localStorage.setItem('moxia-tl-order', JSON.stringify(rec.tl)); }catch(e){} }
+      takeSnap(); diffDirty(); persist(); render(true);
+      try{ renderTags(); renderCats(); }catch(e){}
+      if (window.__writeRefresh) { try{ window.__writeRefresh(); }catch(e){} }
+      showToast('已从退出备份恢复 ' + cards.length + ' 张卡片', false);
+    });
+  }
+  function exportJson(){
+    idbGet(IDB_KEY).then(function(rec){
+      if (!rec || !Array.isArray(rec.cards)){ showToast('还没有退出备份', false); return; }
+      var d = new Date(rec.t), p = function(n){ return String(n).padStart(2,'0'); };
+      var pack = { version:2, type:'moxia-backup', exportedAt:rec.t, source:'exit-backup',
+        cards:rec.cards, meta:rec.meta, wb:rec.wb, tl:rec.tl, tlTracks:rec.tlTracks };
+      var blob = new Blob([JSON.stringify(pack,null,2)], {type:'application/json'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'moxia-退出备份-' + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+      document.body.appendChild(a); a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 300);
+      showToast('已导出退出备份文件', false);
+    });
+  }
+  function renderState(){
+    var el = document.getElementById('s-exitbak-state'); if (!el) return;
+    var cb = document.getElementById('s-exitbak'); if (cb) cb.checked = enabled();
+    if (!enabled()){ el.textContent = '已关闭：退出时不会自动备份（「本地历史快照」仍照常保留）。'; return; }
+    var m = readMeta();
+    if (!m){ el.textContent = '还没有退出备份：关闭 / 刷新一次页面后自动生成第一份。'; return; }
+    el.textContent = '上次退出备份：' + fmt(m.t) + ' · ' + m.n + ' 张卡片（只留这一份，下次退出自动覆盖）';
+  }
+  window.__exitBakRender = renderState;
+  var cb = document.getElementById('s-exitbak');
+  if (cb){
+    cb.addEventListener('change', function(){
+      setEnabled(cb.checked);
+      if (cb.checked){ doBackup(true); showToast('已开启退出自动备份', false); }
+      else showToast('已关闭退出自动备份', false);
+      renderState();
+    });
+  }
+  var bn = document.getElementById('btn-exitbak-now');
+  if (bn) bn.addEventListener('click', function(){
+    if (!enabled()){ showToast('请先勾选「退出自动备份」', false); return; }
+    doBackup(true).then(function(ok){ showToast(ok ? '已备份：' + cards.length + ' 张卡片' : '备份失败，稍后再试', false); });
+  });
+  var br = document.getElementById('btn-exitbak-restore');
+  if (br) br.addEventListener('click', restore);
+  var be = document.getElementById('btn-exitbak-export');
+  if (be) be.addEventListener('click', exportJson);
+  /* 退出 / 刷新 / 切走页面：数据没变就不重复写；变了立刻补一份 */
+  window.addEventListener('pagehide', function(){ try{ doBackup('exit'); }catch(e){} });
+  window.addEventListener('beforeunload', function(){ try{ doBackup('exit'); }catch(e){} });
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState==='hidden'){ try{ doBackup('exit'); }catch(e){} }
+  });
+  /* 兜底心跳：页面被强杀、电脑休眠、浏览器崩溃时，最多只落后一分钟 */
+  setInterval(function(){
+    try{ if (!document.hidden) doBackup('tick'); }catch(e){}
+  }, 20000);
+  /* 卡片编辑器草稿：原来的 500ms 防抖没做退出冲刷，打完字立刻关页面会丢最后几个字 */
+  function flushDraft(){
+    try{
+      var ed = document.getElementById('editor');
+      if (ed && ed.classList.contains('show') && typeof saveDraftNow==='function') saveDraftNow();
+    }catch(e){}
+  }
+  window.addEventListener('pagehide', flushDraft);
+  window.addEventListener('beforeunload', flushDraft);
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='hidden') flushDraft(); });
+
+  /* ===== 备份到电脑上的文件（File System Access）：授权一次，之后自动覆盖写 ===== */
+  var FH_KEY = 'exitfilehandle', FH_AT = 'moxia-filebk-at';
+  var fileHandle = null, fileWriting = false, lastFileWrite = 0, lastFileSig = '';
+  function fileApiOK(){ try{ return typeof window.showSaveFilePicker === 'function'; }catch(e){ return false; } }
+  function fileMetaAt(){ try{ return Number(localStorage.getItem(FH_AT))||0; }catch(e){ return 0; } }
+  function setFileMetaAt(t){ try{ localStorage.setItem(FH_AT, String(t||0)); }catch(e){} }
+  function fstate(txt){ var el=document.getElementById('s-filebk-state'); if(el) el.textContent=txt; }
+  function fileOffBtn(show){ var b=document.getElementById('btn-filebk-off'); if(b) b.hidden=!show; }
+  function refreshFileState(){
+    if (!fileApiOK()){ fstate('当前浏览器不支持自动写文件（需要 Chrome / Edge，并用 https 或 localhost 打开）'); fileOffBtn(false); return; }
+    if (!fileHandle){ fstate('未设置：点「选择保存位置」选一个 json 文件，之后自动覆盖写。'); fileOffBtn(false); return; }
+    fileOffBtn(true);
+    var nm = fileHandle.name || 'moxia-latest.json', at = fileMetaAt();
+    try{
+      fileHandle.queryPermission({ mode:'readwrite' }).then(function(p){
+        fstate(p==='granted' ? ('已连接：'+nm+(at?(' · 上次写入 '+fmt(at)):' · 还没写入'))
+                             : ('待授权：'+nm+' —— 浏览器重开后点一次「选择保存位置」确认即可'));
+      }, function(){ fstate('已连接：'+nm); });
+    }catch(e){ fstate('已连接：'+nm); }
+  }
+  /* mode: 'tick' 定期 · 'exit' 离开页面 · 'force' 手动 */
+  function writeFile(mode){
+    mode = mode || 'tick';
+    return new Promise(function(resolve){
+      try{
+        if (!fileHandle || fileWriting) return resolve(false);
+        var now = Date.now(), s = sig();
+        if (mode==='tick' && lastFileWrite && now-lastFileWrite < 3*60*1000) return resolve(false);
+        if (mode!=='force' && lastFileSig && s===lastFileSig) return resolve(false);
+        fileHandle.queryPermission({ mode:'readwrite' }).then(function(p){
+          if (p!=='granted'){ refreshFileState(); return resolve(false); }
+          fileWriting = true;
+          var snap = collect(), txt;
+          var pack = { version:2, type:'moxia-backup', exportedAt:snap.t, source:'auto-file',
+            cards:snap.cards, meta:snap.meta, wb:snap.wb, tl:snap.tl, tlTracks:snap.tlTracks };
+          try{ txt = JSON.stringify(pack); }catch(e){ fileWriting=false; return resolve(false); }
+          fileHandle.createWritable().then(function(w){
+            return w.write(txt).then(function(){ return w.close(); });
+          }).then(function(){
+            fileWriting = false; lastFileWrite = Date.now(); lastFileSig = s;
+            setFileMetaAt(lastFileWrite); refreshFileState(); resolve(true);
+          }).catch(function(e){
+            fileWriting = false;
+            fstate('写入失败：' + ((e&&e.message)||'文件可能被其它程序占用') + '（点「立即写入」重试）');
+            resolve(false);
+          });
+        }, function(){ resolve(false); });
+      }catch(e){ fileWriting = false; resolve(false); }
+    });
+  }
+  function openPicker(){
+    window.showSaveFilePicker({ suggestedName:'moxia-latest.json',
+      types:[{ description:'墨闸备份 JSON', accept:{ 'application/json':['.json'] } }] })
+    .then(function(h){
+      fileHandle = h; lastFileWrite = 0; lastFileSig = '';
+      try{ idbSet(FH_KEY, h); }catch(e){}
+      return writeFile('force');
+    })
+    .then(function(ok){
+      showToast(ok ? '已连接备份文件，之后自动覆盖写入' : '文件已选好，但这次没写成功', false);
+      refreshFileState();
+    })
+    .catch(function(e){
+      if (e && e.name==='AbortError') return;      /* 用户自己取消 */
+      showToast('设置失败：' + ((e&&e.message)||e), false);
+    });
+  }
+  function pickFile(){
+    if (!fileApiOK()){ showToast('当前浏览器不支持自动写文件，请用 Chrome / Edge 打开', false); return; }
+    /* 已经有句柄（例如浏览器重开后权限变回待授权）：先原地重新授权，不必再挑一次文件 */
+    if (fileHandle && typeof fileHandle.requestPermission==='function'){
+      fileHandle.requestPermission({ mode:'readwrite' }).then(function(p){
+        if (p==='granted'){
+          writeFile('force').then(function(ok){ showToast(ok ? '已恢复授权并写入' : '已授权，但这次写入失败', false); refreshFileState(); });
+        } else openPicker();
+      }, openPicker);
+      return;
+    }
+    openPicker();
+  }
+  var fpick = document.getElementById('btn-filebk-pick');
+  if (fpick) fpick.addEventListener('click', pickFile);
+  var fwrite = document.getElementById('btn-filebk-write');
+  if (fwrite) fwrite.addEventListener('click', function(){
+    if (!fileHandle){ pickFile(); return; }
+    writeFile('force').then(function(ok){
+      showToast(ok ? ('已写入 ' + (fileHandle.name||'备份文件')) : '写入失败，检查文件是否被占用或重新选择位置', false);
+    });
+  });
+  var foff = document.getElementById('btn-filebk-off');
+  if (foff) foff.addEventListener('click', function(){
+    if (!confirm('解除后不再自动写入这个文件（文件本身不会被删除）。继续？')) return;
+    fileHandle = null; lastFileWrite = 0; lastFileSig = '';
+    try{ idbDel(FH_KEY); }catch(e){}
+    try{ localStorage.removeItem(FH_AT); }catch(e){}
+    fstate('未设置：点「选择保存位置」选一个 json 文件，之后自动覆盖写。'); fileOffBtn(false);
+    showToast('已解除文件备份', false);
+  });
+  window.addEventListener('pagehide', function(){ try{ writeFile('exit'); }catch(e){} });
+  window.addEventListener('beforeunload', function(){ try{ writeFile('exit'); }catch(e){} });
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='hidden'){ try{ writeFile('exit'); }catch(e){} } });
+  setInterval(function(){
+    try{ if (!document.hidden) writeFile('tick'); }catch(e){}
+  }, 60000);
+  refreshFileState();
+  setTimeout(function(){
+    try{
+      idbGet(FH_KEY).then(function(h){ if (h && h.queryPermission){ fileHandle=h; refreshFileState(); } });
+    }catch(e){}
+  }, 4500);
+  renderState();
+  /* 启动后按库里的真实记录校正一次显示（浏览器清理过 localStorage 也不会显示错时间） */
+  setTimeout(function(){
+    try{
+      idbGet(IDB_KEY).then(function(rec){
+        if (rec && rec.t && Array.isArray(rec.cards)){
+          var m = readMeta();
+          if (!m || m.t !== rec.t){ writeMeta({ t:rec.t, n:rec.n||rec.cards.length }); renderState(); }
+        }
+      });
+    }catch(e){}
+  }, 4000);
 })();
 
 /* 全局快捷键：Ctrl+S 保存 · Ctrl+F 搜索 · Esc 关闭面板 */
@@ -17097,7 +17394,31 @@ header{backdrop-filter:blur(14px) saturate(1.15);-webkit-backdrop-filter:blur(14
       s.addEventListener('change', function(){ layApply(this.value); });
       s.addEventListener('click', function(e){ e.stopPropagation(); });
     });
-    window.__tlSortApply=function(){ if(window.moTLSortBy) window.moTLSortBy('date'); };
+    function fillSortSel(sel){
+      if(!sel) return;
+      var modes=(window.TL_SORT_MODES)||[];
+      var cur=window.tlSortMode?window.tlSortMode():'date';
+      sel.innerHTML='';
+      modes.forEach(function(m){
+        var o=document.createElement('option');
+        o.value=m.id; o.textContent=m.name;
+        if(m.id===cur) o.selected=true;
+        sel.appendChild(o);
+      });
+    }
+    function syncSortSel(value){
+      ['tlp-sort-sel','dock-tl-sort-sel'].forEach(function(id){ var s=document.getElementById(id); if(s) s.value=value; });
+    }
+    ['tlp-sort-sel','dock-tl-sort-sel'].forEach(function(id){
+      var sel=document.getElementById(id); if(!sel) return;
+      fillSortSel(sel);
+      sel.addEventListener('change', function(){
+        if(window.moTLSortBy) window.moTLSortBy(this.value);
+        syncSortSel(this.value);
+      });
+      sel.addEventListener('click', function(e){ e.stopPropagation(); });
+    });
+    window.__tlSortApply=function(){ if(window.moTLSortBy) window.moTLSortBy(); };
     ['tlp-sort','dock-tl-sort'].forEach(function(id){
       var btn=document.getElementById(id); if(!btn) return;
       btn.addEventListener('click', function(){ window.__tlSortApply(); });
