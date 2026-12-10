@@ -2970,6 +2970,45 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
 .wa-target-left{color:var(--muted);font-size:11px;margin-left:4px}
 .wa-speed-bars{display:flex;align-items:flex-end;gap:3px;height:14px;margin-top:6px}
 .wa-speed-bars i{flex:1;background:var(--accent);opacity:.25;border-radius:2px;height:15%;transition:height .35s ease,opacity .35s ease}
+/* ===== v160：卡片多时屏外跳过渲染（只对 many-cards 生效，少量卡片不受影响） ===== */
+.grid.many-cards .card{content-visibility:auto;contain-intrinsic-size:auto 240px}
+/* ===== v160：命令面板（Ctrl / ⌘ + K） ===== */
+#mx-palette{position:fixed;inset:0;z-index:12000;display:none;background:rgba(20,18,16,.32)}
+#mx-palette.show{display:block}
+.mxp-box{position:absolute;left:50%;top:11vh;transform:translateX(-50%);width:min(620px,92vw);max-height:70vh;display:flex;flex-direction:column;
+  background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.26);overflow:hidden}
+.mxp-in{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.mxp-in input{flex:1;border:none;outline:none;background:transparent;font-size:15px;color:var(--ink);font-family:inherit}
+.mxp-list{overflow:auto;padding:6px;min-height:60px}
+.mxp-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;cursor:pointer;font-size:13.5px;color:var(--ink)}
+.mxp-row .ico{width:20px;text-align:center;opacity:.9}
+.mxp-row .sub{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:52%}
+.mxp-row .k{margin-left:auto;color:var(--faint,#aaa);font-size:11px;white-space:nowrap}
+.mxp-row.on,.mxp-row:hover{background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.mxp-hint{padding:8px 14px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+/* ===== v160：体检 / 版本对比 面板 ===== */
+#mx-health{position:fixed;inset:0;z-index:11900;display:none;background:rgba(20,18,16,.32)}
+#mx-health.show{display:block}
+.mxh-box{position:absolute;left:50%;top:5vh;transform:translateX(-50%);width:min(780px,94vw);max-height:86vh;display:flex;flex-direction:column;
+  background:var(--card,#fff);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.26);overflow:hidden}
+.mxh-head{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.mxh-head b{font-size:14.5px}
+.mxh-body{overflow:auto;padding:14px 16px;font-size:13px;line-height:1.7;color:var(--ink)}
+.mxh-tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.mxh-tab{border:1px solid var(--line);background:transparent;color:var(--muted);font-size:12px;padding:5px 12px;border-radius:999px;cursor:pointer;font-family:inherit}
+.mxh-tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.mxh-sec{margin-bottom:14px}
+.mxh-sec h4{margin:0 0 6px;font-size:12.5px;color:var(--muted);font-weight:600;letter-spacing:.4px}
+.mxh-item{display:flex;gap:9px;align-items:flex-start;padding:7px 9px;border:1px solid var(--line);border-radius:9px;margin-bottom:6px}
+.mxh-item .t{flex:1;min-width:0}
+.mxh-item .t b{font-weight:600}
+.mxh-item .t i{display:block;font-style:normal;color:var(--muted);font-size:11.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mxh-item input[type=checkbox]{margin-top:3px;accent-color:var(--accent)}
+.mxh-badge{font-size:10.5px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);white-space:nowrap}
+.mxh-badge.warn{background:#f6ddd6;color:#b0472f}
+.mxh-badge.ok{background:#d9efdf;color:#2f7a4a}
+.mxh-foot{display:flex;gap:8px;justify-content:flex-end;padding:11px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.mxh-empty{color:var(--muted);font-size:12.5px;padding:4px 2px}
 </style>
 </head>
 <body>
@@ -3986,8 +4025,17 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
         <div id="sett-snaps"></div>
       </div>
       <div class="sett-group">
+        <div class="sett-title">🩺 体检与版本对比</div>
+        <div class="row2" style="gap:6px">
+          <button type="button" class="btn ghost" id="btn-snap-diff">🕰 对比历史版本</button>
+          <button type="button" class="btn ghost" id="btn-fs-check">🔮 伏笔体检</button>
+        </div>
+        <button type="button" class="btn ghost" id="btn-diag-pack" style="width:100%">🧾 导出诊断包（排障用）</button>
+        <div class="sett-hint">对比：拿任意一份本地快照跟现在逐条比，只挑想回滚的那几张恢复。伏笔体检：列出「埋了没回收」「回收早于埋设」「重复埋设」。诊断包：版本、错误记录、同步日志、存储用量一键打包。</div>
+      </div>
+      <div class="sett-group">
         <div class="sett-title">⌨️ 快捷键</div>
-        <div class="sett-kbd">Ctrl / ⌘ + S — 立即保存　·　Ctrl / ⌘ + F — 聚焦搜索　·　Esc — 关闭当前面板</div>
+        <div class="sett-kbd">Ctrl / ⌘ + K — 命令面板（命令 / 卡片秒搜）　·　Ctrl / ⌘ + S — 立即保存　·　Ctrl / ⌘ + F — 聚焦搜索　·　Esc — 关闭当前面板</div>
       </div>
       <div class="sett-group">
         <div class="sett-title" style="color:#c05b4a">⚠️ 危险区</div>
@@ -4474,6 +4522,47 @@ function cardsSig(){
   for (var i=0;i<cards.length;i++) s += cards[i].id + ':' + (cards[i].updatedAt||0) + ',';
   return s;
 }
+/* ===== v160：字段级时间戳（同步冲突不再整卡覆盖） =====
+   以前两端同时改同一张卡，靠 updatedAt 整卡比大小，晚提交的那份直接赢，另一份只进冲突备份等人手动捞。
+   现在每次改哪个字段就记一笔时间（c._ft），拉取时若云端更新且本地也有未推改动，就逐字段取新，
+   标题、正文、标签各存各的，谁改得晚谁生效，互不覆盖。 */
+var FT_KEYS = { t:'title', c:'content', g:'tags', k:'category', p:'pdata', f:'fdata', s:'pinned', x:'starred', h:'chapName', i:'images', l:'links', d:'date', v:'vol', n:'chap', a:'chapStatus' };
+function hasOwn(o,k){ return Object.prototype.hasOwnProperty.call(o,k); }
+function touchF(c, code, ts){
+  if (!c) return;
+  if (!c._ft) c._ft = {};
+  var t = Number(ts) || Math.max(Number(c.updatedAt)||0, nowStamp());
+  for (var i=0;i<code.length;i++){ var k = code.charAt(i); if (FT_KEYS[k]) c._ft[k] = t; }
+}
+function stampF(c){
+  if (!c) return;
+  if (!c._ft) c._ft = {};
+  var t = Number(c.updatedAt) || 0;
+  Object.keys(FT_KEYS).forEach(function(k){ c._ft[k] = t; });
+}
+/* 两版合并：返回合并后的卡片；若信息不足（两边都没有任何字段时间）返回 null，交给冲突备份 */
+function mergeFields(local, remote){
+  if (!local || !remote || local.id !== remote.id) return null;
+  var lf = local._ft || {}, rf = remote._ft || {};
+  if (!Object.keys(lf).length && !Object.keys(rf).length) return null;
+  var out = {}; for (var k in remote){ out[k] = remote[k]; }
+  out._ft = {}; for (var k2 in rf){ out._ft[k2] = rf[k2]; }
+  var fromLocal = 0, fromRemote = 0;
+  Object.keys(FT_KEYS).forEach(function(code){
+    var field = FT_KEYS[code];
+    var lt = hasOwn(lf,code) ? (Number(lf[code])||0) : (Number(local.updatedAt)||0);
+    var rt = hasOwn(rf,code) ? (Number(rf[code])||0) : (Number(remote.updatedAt)||0);
+    if (lt > rt){
+      if (local[field] === undefined) delete out[field]; else out[field] = local[field];
+      out._ft[code] = lt; fromLocal++;
+    } else if (rt > lt){ fromRemote++; }
+  });
+  if (!fromLocal) return null;                       /* 本地一个字段都没赢：直接用云端版，不用合并 */
+  out.updatedAt = Math.max(Number(local.updatedAt)||0, Number(remote.updatedAt)||0, nowStamp());
+  Object.keys(FT_KEYS).forEach(function(code){ if (!hasOwn(out._ft, code)) out._ft[code] = out.updatedAt; });
+  return out;
+}
+try{ window.__mergeFields = mergeFields; window.__touchF = touchF; }catch(e){}   /* 供自检脚本验证合并规则 */
 
 function load(){ return idbGet('cards'); }
 var _storageWarned = false;
@@ -4490,7 +4579,7 @@ function notifyStorageFull(){
 }
 function safeSet(k, v){ try{ localStorage.setItem(k, v); return true; }catch(e){ notifyStorageFull(); return false; } }
 try{ window.__safeSet = safeSet; window.__notifyStorageFull = notifyStorageFull; }catch(e){}   /* 跨脚本作用域可用 */
-function persist(){ saveMirror(); scheduleSync(); backupSnap(); return true; }
+function persist(){ if (typeof cardIndexDirty==='function') cardIndexDirty(); saveMirror(); scheduleSync(); backupSnap(); return true; }
 /* 本地历史快照：每 30 分钟节流保存一份全量备份（最多 5 份），可从设置中心一键回滚 */
 var SNAP_INDEX_KEY='moxia-backups-index';   /* 索引留在 localStorage（很小），数据进 IndexedDB */
 function snapIndexRead(){ try{ var a=JSON.parse(localStorage.getItem(SNAP_INDEX_KEY)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
@@ -4574,7 +4663,7 @@ function diffDirty(){
   }
   jset(DIRTY_KEY, d); jset(DEL_KEY, m);
 }
-function takeSnap(){ snapshot = {}; cards.forEach(function(c){ snapshot[c.id] = Number(c.updatedAt) || 0; }); idbSet('snap', snapshot); }
+function takeSnap(){ if (typeof cardIndexDirty==='function') cardIndexDirty(); snapshot = {}; cards.forEach(function(c){ snapshot[c.id] = Number(c.updatedAt) || 0; }); idbSet('snap', snapshot); }
 
 function srvUrl(){ var c = cfg(); return String(c.server).replace(/\/+$/,''); }
 /* 本地 file:// 模式：浏览器禁止本地页面直连云端（CORS 安全限制），提示改用线上版 */
@@ -4784,13 +4873,21 @@ function cloudMergeRows(rows, offsetMs){
         continue;
       }
       if (row.id && String(row.id).indexOf('__backup__')===0) continue;   // 云端备份快照行：跳过，不当作卡片
-      if (d[row.id]===1){   // 本地待推的以本地为准；但若云端同时有更新的版本 → 双向修改冲突，备份云端版本
+      if (d[row.id]===1){   // 本地待推：先试字段级合并（各字段各取较新的一份），合不了再走冲突备份
         if (Number(row.deleted)!==1){
           var lc2 = map[row.id];
           if (lc2 && ((Number(row.updated)+offsetMs) > (Number(lc2.updatedAt)||0))){
             try{
               var rcard = JSON.parse(IdeaCrypto.decStr(row.data, c.token));
-              if (rcard && rcard.id===row.id){ conflictBackup(row.id, lc2, rcard); conflicts++; }
+              if (rcard && rcard.id===row.id){
+                var mrg = mergeFields(lc2, rcard);
+                if (mrg){
+                  map[row.id] = mrg;          /* 保留待推状态：下一轮把合并结果推回云端 */
+                  dataGot++; updGot++; conflicts++;
+                } else {
+                  conflictBackup(row.id, lc2, rcard); conflicts++;
+                }
+              }
             }catch(e){}
           }
         }
@@ -4810,6 +4907,7 @@ function cloudMergeRows(rows, offsetMs){
     }
     if (i < list.length) return new Promise(function(resolve){ setTimeout(resolve, 0); }).then(nextBatch);
     cards = Object.keys(map).map(function(k){ return map[k]; });
+    if (typeof cardIndexDirty==='function') cardIndexDirty();
     ensureCatsFromCards();
     var c2 = cfg(); if (c2){ c2.cursor = Math.max(Number(c2.cursor)||0, mx); setCfg(c2); }
     return { add: addGot, upd: updGot, del: delGot, fails: dataFails, got: dataGot, conflicts: conflicts };
@@ -5288,7 +5386,7 @@ function runSync(auto){
       showToast('☁ 已同步：' + bits.join('，'), false);
     }
     if (finalStat && finalStat.conflicts > 0){
-      showToast('⚠ ' + finalStat.conflicts + ' 张卡两端都有修改，云端新版已存入「冲突备份」（云阁 → 查看冲突备份）', false);
+      showToast('⚠ ' + finalStat.conflicts + ' 张卡两端都有改动：已逐字段合并（每处取较新的一份），合不上的存进了「冲突备份」', false);
     }
   }).catch(function(e){
     clearTimeout(watchdog);
@@ -5585,9 +5683,19 @@ function searchTextOf(c){
   return t;
 }
 /* ---------- 筛选 ---------- */
+/* v160：排序器只建一次。原先每次比较都 localeCompare(...,'zh')，两千张时等于现场造几万次
+   Collator，标题排序肉眼可见地卡；rand 排序也改成先发随机键，避免比较函数不自洽导致乱序。 */
+var _zhColl = null;
+try{ if (typeof Intl!=='undefined' && Intl.Collator) _zhColl = new Intl.Collator('zh-Hans-CN'); }catch(e){}
+function titleCmp(a,b){
+  var x = String(a||''), y = String(b||'');
+  return _zhColl ? _zhColl.compare(x,y) : x.localeCompare(y);
+}
 function visible(){
   var q = filter.q.trim().toLowerCase();
-  return cards.filter(function(c){
+  var so = viewSort();
+  var rk = null;
+  var list = cards.filter(function(c){
     if (c.scope==='write' || c.scope==='rel') return false;
     if (bookOf(c)!==curBookId()) return false;
     if (filter.cat==='⭐ 收藏' && !c.starred) return false;
@@ -5622,14 +5730,16 @@ function visible(){
       }
     }
     return true;
-  }).sort(function(a,b){
+  });
+  if (so==='rand'){ rk = {}; list.forEach(function(c){ rk[c.id] = Math.random(); }); }
+  list.sort(function(a,b){
     var p = ((b.pinned?1:0)-(a.pinned?1:0)); if (p) return p;
-    var so = viewSort();
     if (so==='old') return (Number(a.createdAt)||0)-(Number(b.createdAt)||0);
-    if (so==='title') return String(a.title||'').localeCompare(String(b.title||''),'zh');
-    if (so==='rand') return Math.random()-0.5;
+    if (so==='title') return titleCmp(a.title,b.title);
+    if (so==='rand') return (rk[a.id]||0)-(rk[b.id]||0);
     return (Number(b.createdAt)||0)-(Number(a.createdAt)||0);
   });
+  return list;
 }
 
 /* 图片条悬停触发（只有光标碰到图片才展开，卡片其他区域仅编辑） */
@@ -6325,14 +6435,31 @@ function openChapTools(){
   var outlineBtn=document.getElementById('btn-outline');
   if(outlineBtn) outlineBtn.addEventListener('click', openOutline);
 /* ---------- 卡片操作 ---------- */
+/* v160 性能：卡片索引（id → card）。列表里每张卡的「关联卡片」都要 findCard 一次，
+   两千张时是 O(n²)；改成 Map 后 O(1)。cardHtml 会改动卡片对象本身，此处只存引用，
+   只在「张数变了 / 整表替换 / 索引被标脏」时重建，避免每次都全表扫。 */
+var _cardIdx = new Map(), _cardIdxLen = -1, _cardIdxDirty = true;
+function cardIndexDirty(){ _cardIdxDirty = true; }
+function rebuildCardIndex(){
+  _cardIdx = new Map();
+  for (var i=0;i<cards.length;i++){ if (cards[i] && cards[i].id) _cardIdx.set(cards[i].id, cards[i]); }
+  _cardIdxLen = cards.length; _cardIdxDirty = false;
+}
 function findCard(id){
-  for (var i=0;i<cards.length;i++) if (cards[i].id===id) return cards[i];
+  if (id==null || id==='') return null;
+  if (_cardIdxDirty || _cardIdxLen !== cards.length) rebuildCardIndex();
+  var c = _cardIdx.get(id);
+  if (c) return c;
+  /* 兜底：同一批里刚 push 进来、长度又没变的极端情况，线性找一次并补进索引 */
+  for (var i=0;i<cards.length;i++){ if (cards[i] && cards[i].id===id){ _cardIdx.set(id, cards[i]); return cards[i]; } }
   return null;
 }
+window.__cardIndexDirty = cardIndexDirty;
 function togglePin(id){
   var c = findCard(id); if (!c) return;
   c.pinned = !c.pinned;
   c.updatedAt = Math.max(Number(c.updatedAt)||0, nowStamp());   // 让置顶参与同步比较，且抬高过云端最新，防丢
+  touchF(c, 's');
   if (!persist()){ c.pinned = !c.pinned; return; }
   render();
 }
@@ -6377,7 +6504,7 @@ grid.addEventListener('click', function(e){
   if (e.target.closest('.act-del')){ del(id); return; }
   if (e.target.closest('.act-pin')){ togglePin(id); return; }
   if (e.target.closest('.act-star')){
-    var sc=findCard(id); if(sc){ sc.starred=!sc.starred; sc.updatedAt=nowStamp(); persist(); render(); syncNow&&syncNow(); }
+    var sc=findCard(id); if(sc){ sc.starred=!sc.starred; sc.updatedAt=nowStamp(); touchF(sc,'x'); persist(); render(); syncNow&&syncNow(); }
     return;
   }
   if (e.target.closest('.act-share')){ if (window.shareCard) window.shareCard(id); return; }
@@ -6593,6 +6720,7 @@ function saveEditor(){
           note:$('#f-f-note').value.trim()};
       } else if (c.fdata){ delete c.fdata; }
       if (c.image!==undefined) delete c.image;
+      touchF(c, 'tcgkphidvan');   /* v160：记下这次改了哪些字段，同步冲突时按字段合并 */
     }
   } else {
     var nc = {
@@ -6617,6 +6745,7 @@ function saveEditor(){
         note:$('#f-f-note').value.trim()};
     }
     nc.updatedAt = nc.createdAt;
+    stampF(nc);
     prevIdx = cards.length;
     cards.push(nc);
     prev = {isNew:true, card:nc};
@@ -7224,9 +7353,10 @@ document.addEventListener('keydown', function(e){
     if (kbdDockOn){ kbdDockMove(1); } else { kbdDockOpen(); }
     return;
   }
-  // Ctrl+K 聚焦搜索
+  // Ctrl+K 命令面板（v160：原来是聚焦搜索，现在升级成命令面板，面板里也能直接搜卡片）
   if ((e.ctrlKey||e.metaKey) && (e.key==='k'||e.key==='K')){
     e.preventDefault();
+    if (typeof window.__mxPalette === 'function'){ window.__mxPalette(); return; }
     var sb=document.getElementById('search'); if(sb){ sb.focus(); sb.select(); }
     return;
   }
@@ -8375,6 +8505,7 @@ function addLink(aId,bId){
   if(!changed) return;
   a.updatedAt=Math.max(Number(a.updatedAt)||0, nowStamp());
   b.updatedAt=Math.max(Number(b.updatedAt)||0, nowStamp());
+  touchF(a,'l'); touchF(b,'l');
   if(!persist()){ return; }
   render();
   showToast('已关联两张卡片（双向）', false);
@@ -8674,15 +8805,20 @@ function loadCloudUsage(){
   }
   if (!/^https:\/\/.+/.test(c.server||'')){ u.hidden = true; b.hidden = true; return; }
   u.hidden = false; u.textContent = '云端：查询中…'; b.hidden = true;
-  fetchT(srvUrl()+'/rest/v1/idea_cards?select=updated,deleted&room=eq.'+encodeURIComponent(c.room)+'&limit=2000', { headers: head() }, 15000).then(function(r){
-    if (!r.ok) throw new Error('http '+r.status);
-    return r.json();
-  }).then(function(list){
-    var alive = 0, tomb = 0, oldTomb = 0, cutoff = Date.now() - 90*24*3600*1000;
-    (list||[]).forEach(function(row){
-      if (Number(row.deleted)===1){ tomb++; if (Number(row.updated) < cutoff) oldTomb++; }
-      else alive++;
-    });
+  var alive = 0, tomb = 0, oldTomb = 0, cutoff = Date.now() - 90*24*3600*1000;
+  function countUsagePage(offset){
+    return fetchT(srvUrl()+'/rest/v1/idea_cards?select=updated,deleted&room=eq.'+encodeURIComponent(c.room)+'&order=updated.asc&limit=500&offset='+offset, { headers: head() }, 15000)
+      .then(function(r){ if (!r.ok) throw new Error('http '+r.status); return r.json(); })
+      .then(function(list){
+        list = list || [];
+        list.forEach(function(row){
+          if (Number(row.deleted)===1){ tomb++; if (Number(row.updated) < cutoff) oldTomb++; }
+          else alive++;
+        });
+        if (list.length >= 500) return countUsagePage(offset + list.length);
+      });
+  }
+  countUsagePage(0).then(function(){
     u.innerHTML = usageLine(alive, tomb);
     if (oldTomb > 0){
       b.hidden = false;
@@ -9746,6 +9882,16 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
     TOOL_AREAS.forEach(function(a){ var el=document.getElementById(a); if(el) el.hidden=(a!==id); });
     listEl.hidden=true;
   }
+  /* v160：给命令面板等外部模块一个统一入口，打开百宝并直接落到某个功能区 */
+  window.__openToolArea = function(id){
+    try{
+      renderTools(); openTools(); showArea(id);
+      if (id==='tool-settings'){
+        if (typeof window.renderSnapshots==='function') window.renderSnapshots();
+        if (window.__exitBakRender) window.__exitBakRender();
+      }
+    }catch(e){}
+  };
   function backToTools(){
     listEl.hidden=false;
     TOOL_AREAS.forEach(function(a){ var el=document.getElementById(a); if(el) el.hidden=true; });
@@ -13610,7 +13756,7 @@ window.addEventListener('keydown', function(e){
   document.getElementById('rp-star').addEventListener('click', function(){
     if(!selNode) return;
     var c=findCard(selNode.id); if(!c) return;
-    c.starred=!c.starred; c.updatedAt=Math.max(Number(c.updatedAt)||0, nowStamp());
+    c.starred=!c.starred; c.updatedAt=Math.max(Number(c.updatedAt)||0, nowStamp()); touchF(c,'x');
     if(!persist()){ c.starred=!c.starred; return; }
     var nd=findNode(selNode.id); if(nd) selectNode(nd);
     scheduleDraw();
@@ -14679,6 +14825,489 @@ window.addEventListener('keydown', function(e){
     });
   })();
 
+})();
+
+/* ==================== v160：版本对比 / 伏笔体检 / 命令面板 / 诊断包 / 手机分享 ====================
+   说明：这一整块在主闭包内，能直接读写 cards / persist / render，改动不依赖 window 桥。
+   对外只暴露四个入口：__mxPalette（命令面板）、__mxSnapDiff、__mxFsCheck、__mxDiag。 */
+var MX_VER = 'v160';
+(function(){
+  function byId(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; }); }
+  function fmtT(t){ var d=new Date(Number(t)||0), p=function(n){ return String(n).padStart(2,'0'); };
+    return (d.getMonth()+1)+'月'+d.getDate()+'日 '+p(d.getHours())+':'+p(d.getMinutes()); }
+  function tip(msg){ try{ showToast(msg, false); }catch(e){} }
+  function deep(o){ try{ return JSON.parse(JSON.stringify(o)); }catch(e){ return o; } }
+
+  /* ---------- 通用面板外壳 ---------- */
+  var panel=null, pBody=null, pFoot=null, pTitle=null, pSub=null;
+  function ensurePanel(){
+    if (panel) return panel;
+    panel = document.createElement('div');
+    panel.id = 'mx-health';
+    panel.innerHTML = '<div class="mxh-box" role="dialog" aria-modal="true">'
+      + '<div class="mxh-head"><b id="mxh-title">墨闸体检</b><span class="mxh-badge" id="mxh-sub" hidden></span>'
+      + '<button type="button" class="btn ghost" id="mxh-close" style="margin-left:auto">关闭</button></div>'
+      + '<div class="mxh-body" id="mxh-body"></div>'
+      + '<div class="mxh-foot" id="mxh-foot"></div></div>';
+    document.body.appendChild(panel);
+    pBody = panel.querySelector('#mxh-body');
+    pFoot = panel.querySelector('#mxh-foot');
+    pTitle = panel.querySelector('#mxh-title');
+    pSub = panel.querySelector('#mxh-sub');
+    panel.querySelector('#mxh-close').addEventListener('click', closePanel);
+    panel.addEventListener('click', function(e){ if (e.target===panel) closePanel(); });
+    return panel;
+  }
+  function openPanel(title, sub){
+    ensurePanel();
+    pTitle.textContent = title;
+    if (sub){ pSub.hidden=false; pSub.textContent = sub; } else pSub.hidden = true;
+    panel.classList.add('show');
+    pBody.innerHTML = ''; pFoot.innerHTML = '';
+  }
+  function closePanel(){ if (panel) panel.classList.remove('show'); }
+  function footBtn(label, cls, fn, id){
+    var b = document.createElement('button');
+    b.type='button'; b.className = 'btn ' + (cls||'ghost'); b.textContent = label;
+    if (id) b.id = id;
+    b.addEventListener('click', fn);
+    pFoot.appendChild(b); return b;
+  }
+
+  /* ---------- 一、版本对比（快照 diff + 挑着恢复） ---------- */
+  var DIFF_PROPS = ['title','content','category','tags','pinned','starred','chap','vol','chapName','chapStatus','pdata','fdata','links','date'];
+  var PROP_NAME = { title:'标题', content:'正文', category:'分类', tags:'标签', pinned:'置顶', starred:'收藏',
+    chap:'章号', vol:'卷号', chapName:'章名', chapStatus:'章状态', pdata:'人物档案', fdata:'伏笔档案', links:'关联', date:'日期' };
+  var diffItems = [], diffPicked = {};
+  function same(a,b){ try{ return JSON.stringify(a===undefined?null:a) === JSON.stringify(b===undefined?null:b); }catch(e){ return a===b; } }
+  function preview(c){
+    var t = (c && (c.title||'')) || '';
+    var x = String((c && c.content) || '').replace(/\s+/g,' ').slice(0,42);
+    return { t: t || (x ? '（无标题）' : '（空卡片）'), x: x };
+  }
+  function openSnapDiff(){
+    var arr = snapshotList();
+    openPanel('对比历史版本', arr.length ? (arr.length + ' 份快照') : '');
+    if (!arr.length){
+      pBody.innerHTML = '<div class="mxh-empty">还没有本地快照。继续写一会儿，系统会大约每 30 分钟自动留一份（保留最近 5 份）。</div>';
+      return;
+    }
+    var h = '<div class="mxh-empty" style="margin-bottom:9px">选一份快照跟「现在」逐条比。只勾你想回滚的那几条，没勾的保持不动（恢复前会先自动存一份快照）。</div>';
+    h += '<div class="mxh-tabs" id="mxh-snap-tabs">' + arr.map(function(s,i){
+      return '<button type="button" class="mxh-tab' + (i===0?' on':'') + '" data-i="'+i+'">'+fmtT(s.t)+' · '+s.n+' 张</button>';
+    }).join('') + '</div><div id="mxh-diff"><div class="mxh-empty">正在读取快照…</div></div>';
+    pBody.innerHTML = h;
+    pBody.querySelector('#mxh-snap-tabs').addEventListener('click', function(e){
+      var b = e.target.closest('.mxh-tab'); if (!b) return;
+      [].forEach.call(this.querySelectorAll('.mxh-tab'), function(x){ x.classList.toggle('on', x===b); });
+      buildDiff(Number(b.dataset.i));
+    });
+    footBtn('全选', 'ghost', function(){ setDiffAll(true); }, 'mxh-check-all');
+    footBtn('都不选', 'ghost', function(){ setDiffAll(false); }, 'mxh-check-none');
+    footBtn('恢复选中', 'primary', applyDiff, 'mxh-apply');
+    buildDiff(0);
+  }
+  function buildDiff(i){
+    var arr = snapshotList(), meta = arr[i];
+    var box = byId('mxh-diff'); if (!box) return;
+    box.innerHTML = '<div class="mxh-empty">正在读取快照…</div>';
+    function done(data){
+      if (!Array.isArray(data)){ box.innerHTML = '<div class="mxh-empty">这份快照的内容读不出来（可能已被清理）。</div>'; return; }
+      renderDiff(data, box);
+    }
+    if (meta && Array.isArray(meta.data)) return done(meta.data);
+    if (!meta || !meta.t || typeof idbGet!=='function') return done(null);
+    idbGet('snapshot:'+meta.t).then(function(rec){ done(rec && rec.data); }, function(){ done(null); });
+  }
+  function renderDiff(snapCards, box){
+    var nowMap = {}, oldMap = {};
+    (cards||[]).forEach(function(c){ if (c && c.id) nowMap[c.id] = c; });
+    snapCards.forEach(function(c){ if (c && c.id) oldMap[c.id] = c; });
+    var del=[], chg=[], add=[];
+    Object.keys(oldMap).forEach(function(id){
+      var o = oldMap[id], n = nowMap[id];
+      if (!n){ del.push({ kind:'del', id:id, old:o }); return; }
+      var fs = [];
+      DIFF_PROPS.forEach(function(k){ if (!same(o[k], n[k])) fs.push(k); });
+      if (fs.length) chg.push({ kind:'chg', id:id, old:o, now:n, fields:fs });
+    });
+    Object.keys(nowMap).forEach(function(id){ if (!oldMap[id]) add.push({ kind:'add', id:id, now:nowMap[id] }); });
+    diffItems = del.concat(chg, add);
+    diffPicked = {};
+    diffItems.forEach(function(x){ diffPicked[x.id] = (x.kind!=='add'); });   // 默认勾「被删的」和「被改的」，不勾后来新增的
+    if (!diffItems.length){
+      box.innerHTML = '<div class="mxh-empty">这份快照跟现在完全一致，没有需要恢复的差异。</div>';
+      return;
+    }
+    var h = '';
+    function sec(kind, title, tipTxt){
+      var list = diffItems.filter(function(x){ return x.kind===kind; });
+      if (!list.length) return;
+      h += '<div class="mxh-sec"><h4>'+title+'（'+list.length+'）'+(tipTxt?' · '+tipTxt:'')+'</h4>';
+      list.forEach(function(x){
+        var pv = preview(x.kind==='add' ? x.now : x.old);
+        var sub = '';
+        if (kind==='chg') sub = '改动：' + x.fields.map(function(f){ return PROP_NAME[f]||f; }).join('、');
+        else if (kind==='del') sub = '快照里有，现在没了 · ' + (pv.x||'');
+        else sub = '快照之后新增的 · ' + (pv.x||'');
+        h += '<label class="mxh-item"><input type="checkbox" data-diff="'+esc(x.id)+'"'+(diffPicked[x.id]?' checked':'')+'>'
+          + '<span class="t"><b>'+esc(pv.t)+'</b><i>'+esc(sub)+'</i></span>'
+          + (kind==='del'?'<span class="mxh-badge warn">已删</span>':(kind==='add'?'<span class="mxh-badge">新增</span>':'<span class="mxh-badge">已改</span>'))
+          + '</label>';
+      });
+      h += '</div>';
+    }
+    sec('del', '快照里有、现在没有');
+    sec('chg', '被改过');
+    sec('add', '快照之后新增');
+    box.innerHTML = h;
+    box.addEventListener('change', function(e){
+      var cb = e.target.closest('input[data-diff]'); if (!cb) return;
+      diffPicked[cb.getAttribute('data-diff')] = cb.checked;
+    });
+  }
+  function setDiffAll(v){
+    var box = byId('mxh-diff'); if (!box) return;
+    [].forEach.call(box.querySelectorAll('input[data-diff]'), function(cb){
+      cb.checked = v; diffPicked[cb.getAttribute('data-diff')] = v;
+    });
+  }
+  function applyDiff(){
+    var picked = diffItems.filter(function(x){ return diffPicked[x.id]; });
+    if (!picked.length){ tip('先勾选要恢复的条目'); return; }
+    var nDel = 0, nChg = 0, nAdd = 0;
+    picked.forEach(function(x){ if (x.kind==='del') nDel++; else if (x.kind==='chg') nChg++; else nAdd++; });
+    var msg = '将按快照调整当前数据：\n'
+      + (nDel ? '· 找回被删的 ' + nDel + ' 张\n' : '')
+      + (nChg ? '· 还原被改的 ' + nChg + ' 张（只改有差异的字段）\n' : '')
+      + (nAdd ? '· 移除快照之后新增的 ' + nAdd + ' 张（进灵感回收站，可再恢复）\n' : '')
+      + '\n当前数据会先自动存一份快照。继续？';
+    if (!confirm(msg)) return;
+    try{ var arr = snapIndexRead(); arr.unshift({ t:Date.now(), n:cards.length, data:cards }); snapStore(arr, Date.now()); }catch(e){}
+    var idx = {}; cards.forEach(function(c,i){ if (c && c.id) idx[c.id] = i; });
+    var trash = [];
+    try{ trash = JSON.parse(localStorage.getItem(KEY+'-trash')||'[]'); }catch(e){}
+    picked.forEach(function(x){
+      if (x.kind==='del'){
+        var back = deep(x.old); back.updatedAt = Math.max(Number(back.updatedAt)||0, nowStamp());
+        cards.push(back);
+      } else if (x.kind==='chg'){
+        var cur = findCard(x.id); if (!cur) return;
+        x.fields.forEach(function(k){ cur[k] = deep(x.old[k]); });
+        cur.updatedAt = nowStamp();
+      } else if (x.kind==='add'){
+        var i2 = -1; for (var k=0;k<cards.length;k++){ if (cards[k].id===x.id){ i2=k; break; } }
+        if (i2 >= 0){
+          var cp = deep(cards[i2]); cp._deletedAt = Date.now();
+          trash.unshift(cp);
+          cards.splice(i2,1);
+        }
+      }
+    });
+    if (trash.length > 50) trash.length = 50;
+    try{ localStorage.setItem(KEY+'-trash', JSON.stringify(trash)); }catch(e){}
+    takeSnap(); diffDirty(); persist(); render(true);
+    try{ renderTags(); renderCats(); }catch(e){}
+    if (window.__writeRefresh){ try{ window.__writeRefresh(); }catch(e){} }
+    closePanel();
+    tip('已按快照恢复 ' + picked.length + ' 条改动');
+  }
+  window.__mxSnapDiff = openSnapDiff;
+
+  /* ---------- 二、伏笔体检 ---------- */
+  function chapNum(s){
+    var t = String(s==null?'':s).replace(/[０-９]/g, function(ch){ return String(ch.charCodeAt(0)-65248); });
+    var m = t.match(/(\d+)/);
+    if (m) return Number(m[1]);
+    var cn = { '零':0,'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10 };
+    if (/^十/.test(t)){ var r10 = 10; t.replace(/^十(.)?/, function(_,d){ if (d && cn[d]!=null) r10 = 10+cn[d]; }); return r10; }
+    var two = t.match(/^([一二三四五六七八九])十([一二三四五六七八九])?/);
+    if (two) return cn[two[1]]*10 + (two[2]?cn[two[2]]:0);
+    var one = t.match(/([一二三四五六七八九])/);
+    if (one) return cn[one[1]];
+    return 0;
+  }
+  function normName(s){ return String(s||'').replace(/[\s·、，,。.：:（）()【】\[\]"'“”]/g,'').toLowerCase(); }
+  function openFsCheck(){
+    var bid = curBookId();
+    var list = (cards||[]).filter(function(c){ return c && c.category==='伏笔卡' && bookOf(c)===bid && c.scope!=='write' && c.scope!=='rel'; });
+    openPanel('伏笔体检', bookName(bid) + ' · 共 ' + list.length + ' 张伏笔卡');
+    if (!list.length){
+      pBody.innerHTML = '<div class="mxh-empty">当前书册里还没有「伏笔卡」。新建卡片时把分类选成「伏笔卡」，填上埋设章 / 计划回收章，这里就能帮你盯坑。</div>';
+      return;
+    }
+    var open=[], early=[], dup=[], lack=[];
+    list.forEach(function(c){
+      var f = c.fdata || {};
+      var done = f.status === 'done';
+      var bn = chapNum(f.bury), cn = chapNum(f.collect);
+      if (!done) open.push(c);
+      if (bn && cn && cn < bn) early.push({ c:c, bn:bn, cn:cn });
+      if (!f.bury || !f.collect) lack.push(c);
+    });
+    /* 重复埋设：标题归一化后重复，或两条记录指向同一段原文 */
+    var byName = {};
+    list.forEach(function(c){
+      var k = normName(c.title);
+      if (!k) return;
+      (byName[k] = byName[k] || []).push(c);
+    });
+    Object.keys(byName).forEach(function(k){ if (byName[k].length > 1) dup.push(byName[k]); });
+    var byText = {};
+    list.forEach(function(c){
+      (c.foreshadow||[]).forEach(function(e){ var k = normName(e && e.text); if (k) (byText[k] = byText[k] || []).push(c.id); });
+    });
+    Object.keys(byText).forEach(function(k){
+      var ids = byText[k].filter(function(v,i,a){ return a.indexOf(v)===i; });
+      if (ids.length > 1){
+        var cs = ids.map(function(id){ return findCard(id); }).filter(Boolean);
+        if (cs.length > 1 && !dup.some(function(g){ return g.length===cs.length && g[0].id===cs[0].id; })) dup.push(cs);
+      }
+    });
+    var total = open.length + early.length + dup.length;
+    var h = '';
+    function row(c, badge, badgeCls, note){
+      var pv = preview(c);
+      return '<div class="mxh-item" data-open-id="'+esc(c.id)+'" style="cursor:pointer">'
+        + '<span class="t"><b>'+esc(pv.t)+'</b><i>'+esc(note||pv.x)+'</i></span>'
+        + '<span class="mxh-badge '+(badgeCls||'')+'">'+esc(badge)+'</span></div>';
+    }
+    if (!total && !lack.length){
+      h = '<div class="mxh-empty">体检通过：没有未回收的坑，也没有回收章写在埋设之前的条目。👏</div>';
+    }
+    if (open.length){
+      h += '<div class="mxh-sec"><h4>埋了还没回收（'+open.length+'）· 点一条直接打开编辑</h4>';
+      open.forEach(function(c){
+        var f = c.fdata||{};
+        var note = '埋设 ' + (f.bury||'未填') + ' · 计划回收 ' + (f.collect||'未填') + (f.type?(' · '+f.type):'');
+        h += row(c, f.collect?'待回收':'缺回收章', f.collect?'':'warn', note);
+      });
+      h += '</div>';
+    }
+    if (early.length){
+      h += '<div class="mxh-sec"><h4>回收写在埋设之前（'+early.length+'）</h4>';
+      early.forEach(function(x){ h += row(x.c, '章号 '+x.cn+' < '+x.bn, 'warn', '埋设 '+x.bn+' 章，回收却写了 '+x.cn+' 章'); });
+      h += '</div>';
+    }
+    if (dup.length){
+      h += '<div class="mxh-sec"><h4>可能重复埋设（'+dup.length+' 组）</h4>';
+      dup.forEach(function(g){
+        h += row(g[0], '同主题 ×'+g.length, '', g.map(function(c){ return (c.title||'未命名') + ' @ ' + ((c.fdata&&c.fdata.bury)||'未标章'); }).join('　|　'));
+      });
+      h += '</div>';
+    }
+    if (lack.length){
+      h += '<div class="mxh-sec"><h4>信息不全（'+lack.length+'）· 建议补埋设章和计划回收章</h4>';
+      lack.forEach(function(c){ h += row(c, '缺字段', 'warn', '埋设 / 计划回收 至少有一样没填'); });
+      h += '</div>';
+    }
+    pBody.innerHTML = h;
+    pBody.onclick = function(e){
+      var it = e.target.closest('[data-open-id]'); if (!it) return;
+      var id = it.getAttribute('data-open-id');
+      closePanel();
+      setTimeout(function(){ try{ openEditor(id); }catch(e){} }, 80);
+    };
+    footBtn('关闭', 'ghost', closePanel);
+  }
+  window.__mxFsCheck = openFsCheck;
+
+  /* ---------- 三、命令面板（Ctrl / ⌘ + K） ---------- */
+  var pal=null, palInput=null, palList=null, palRows=[], palIdx=0;
+  function ensurePalette(){
+    if (pal) return pal;
+    pal = document.createElement('div');
+    pal.id = 'mx-palette';
+    pal.innerHTML = '<div class="mxp-box">'
+      + '<div class="mxp-in"><span style="opacity:.6">⌘</span><input id="mxp-input" type="text" placeholder="搜命令或卡片：新建 / 备份 / 统计 / 关键词…" autocomplete="off"></div>'
+      + '<div class="mxp-list" id="mxp-list"></div>'
+      + '<div class="mxp-hint">↑↓ 选择 · Enter 执行 · Esc 关闭</div></div>';
+    document.body.appendChild(pal);
+    palInput = pal.querySelector('#mxp-input');
+    palList = pal.querySelector('#mxp-list');
+    pal.addEventListener('click', function(e){ if (e.target===pal) closePalette(); });
+    palInput.addEventListener('input', function(){ renderPalette(this.value); });
+    palInput.addEventListener('keydown', function(e){
+      if (e.key==='ArrowDown'){ e.preventDefault(); palIdx=Math.min(palRows.length-1, palIdx+1); paintPalette(); }
+      else if (e.key==='ArrowUp'){ e.preventDefault(); palIdx=Math.max(0, palIdx-1); paintPalette(); }
+      else if (e.key==='Enter'){ e.preventDefault(); var r=palRows[palIdx]; if (r) runRow(r); }
+      else if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closePalette(); }
+    });
+    return pal;
+  }
+  /* 捕获阶段兜底：不管焦点在哪，Esc 都能收起面板（别的模块也会接管 Esc） */
+  document.addEventListener('keydown', function(e){
+    if (e.key==='Escape' && pal && pal.classList.contains('show')){ closePalette(); }
+  }, true);
+  function cmdList(){
+    return [
+      { ico:'✚', label:'新建灵感', sub:'Ctrl+N', run:function(){ closePalette(); openEditor(null); } },
+      { ico:'🔍', label:'在灵感墙里搜索…', sub:'Ctrl+F', run:function(){ closePalette(); var s=byId('search'); if(s){ s.focus(); s.select(); } } },
+      { ico:'📚', label:'切换书册', run:function(){ closePalette(); var b=byId('btn-books'); if(b) b.click(); } },
+      { ico:'⚙️', label:'设置中心', run:function(){ closePalette(); var t=byId('btn-tools'); if(t) t.click(); setTimeout(function(){ if(window.__openToolArea) window.__openToolArea('tool-settings'); }, 120); } },
+      { ico:'🩺', label:'伏笔体检', run:function(){ closePalette(); openFsCheck(); } },
+      { ico:'🕰', label:'对比历史版本（挑着恢复）', run:function(){ closePalette(); openSnapDiff(); } },
+      { ico:'🛟', label:'立即做一次退出备份', run:function(){ closePalette(); if (window.__exitBackupNow) window.__exitBackupNow(true).then(function(ok){ tip(ok?'已备份当前全部卡片':'备份失败，稍后再试'); }); } },
+      { ico:'🧾', label:'导出诊断包', run:function(){ closePalette(); exportDiag(); } },
+      { ico:'📊', label:'灵感统计', run:function(){ closePalette(); if (typeof openStats==='function') openStats(); } },
+      { ico:'📖', label:'章节目录', run:function(){ closePalette(); if (typeof openOutline==='function') openOutline(); } },
+      { ico:'🕸', label:'人物关系图', run:function(){ closePalette(); var p=byId('rel-page'); if(p && !p.classList.contains('show') && window.__switchMode){ window.__switchMode('rel'); } } },
+      { ico:'✍️', label:'进入写作台', run:function(){ closePalette(); if (window.__switchMode) window.__switchMode('write'); } },
+      { ico:'🌙', label:'切换主题', run:function(){ closePalette(); var b=byId('btn-theme'); if(b) b.click(); } },
+      { ico:'⇅', label:'切换排序方式', run:function(){ closePalette(); var s=byId('sort-sel');
+          if (s){ var opts=[].map.call(s.options, function(o){ return o.value; }); var i=opts.indexOf(s.value);
+            s.value = opts[(i+1) % opts.length]; s.dispatchEvent(new Event('change')); } } }
+    ];
+  }
+  function openPalette(){
+    ensurePalette();
+    pal.classList.add('show');
+    palInput.value = '';
+    palIdx = 0;
+    renderPalette('');
+    setTimeout(function(){ palInput.focus(); }, 30);
+  }
+  function closePalette(){ if (pal) pal.classList.remove('show'); }
+  window.__mxPalette = openPalette;
+  function renderPalette(q){
+    q = String(q||'').trim();
+    var ql = q.toLowerCase();
+    var rows = [];
+    if (!q){
+      rows = cmdList().slice(0, 11);
+    } else {
+      cmdList().forEach(function(c){
+        if ((c.label+' '+(c.sub||'')).toLowerCase().indexOf(ql) >= 0) rows.push(c);
+      });
+      /* 卡片秒搜：标题/正文/标签，当前书册优先 */
+      var bid = curBookId(), hit = [];
+      for (var i=0;i<cards.length && hit.length<9;i++){
+        var c = cards[i];
+        if (!c || c.scope==='write' || c.scope==='rel') continue;
+        var t = searchTextOf(c);
+        if (t.indexOf(ql) < 0) continue;
+        hit.push(c);
+      }
+      hit.sort(function(a,b){
+        var pa = (bookOf(a)===bid?0:1), pb = (bookOf(b)===bid?0:1);
+        if (pa!==pb) return pa-pb;
+        var ia = (a.title||'').toLowerCase().indexOf(ql)>=0?0:1, ib = (b.title||'').toLowerCase().indexOf(ql)>=0?0:1;
+        if (ia!==ib) return ia-ib;
+        return (Number(b.updatedAt)||0)-(Number(a.updatedAt)||0);
+      });
+      hit.slice(0,8).forEach(function(c){
+        rows.push({ ico:'📄', label:(c.title||'（无标题灵感）'), sub:(bookName(bookOf(c))||'') + ' · ' + String(c.content||'').replace(/\s+/g,' ').slice(0,26),
+          run:function(){ closePalette(); setTimeout(function(){ try{ openEditor(c.id); }catch(e){} }, 60); } });
+      });
+    }
+    if (!rows.length) rows = [{ ico:'🙈', label:'没有匹配的命令或卡片', sub:'', run:function(){ closePalette(); } }];
+    palRows = rows; palIdx = Math.min(palIdx, rows.length-1);
+    paintPalette();
+  }
+  function paintPalette(){
+    palList.innerHTML = palRows.map(function(r,i){
+      return '<div class="mxp-row'+(i===palIdx?' on':'')+'" data-i="'+i+'">'
+        + '<span class="ico">'+esc(r.ico||'·')+'</span><span>'+esc(r.label)+'</span>'
+        + (r.sub?'<span class="sub">'+esc(r.sub)+'</span>':'')
+        + '</div>';
+    }).join('');
+    var on = palList.querySelector('.mxp-row.on');
+    if (on && on.scrollIntoView) on.scrollIntoView({ block:'nearest' });
+  }
+  function runRow(r){ try{ r.run(); }catch(e){} }
+  pal = null;
+  document.addEventListener('click', function(e){
+    var row = e.target.closest && e.target.closest('#mxp-list .mxp-row');
+    if (!row) return;
+    var r = palRows[Number(row.getAttribute('data-i'))];
+    if (r) runRow(r);
+  });
+
+  /* ---------- 四、诊断包 ---------- */
+  function exportDiag(){
+    var pack = {
+      app:'moxia', ver:MX_VER, at:new Date().toISOString(),
+      ua:navigator.userAgent, url:location.href, online:navigator.onLine,
+      counts:{ cards:(cards||[]).length,
+        books:(function(){ try{ return loadBooks().length; }catch(e){ return -1; } })(),
+        snaps:snapshotList().length, conflicts:conflictCount() },
+      cfg:(function(){
+        try{ var c=cfg()||{};
+          return { server:c.server||'', room:c.room||'', backend:c.backend||'supabase', paused:!!c.paused,
+            cursor:c.cursor||0, token:c.token?('已设置（'+String(c.token).length+' 字符）'):'未设置' };
+        }catch(e){ return {}; }
+      })(),
+      errors:(window.__smokeErrors||[]).slice(-50),
+      syncLog:(function(){ try{ return JSON.parse(localStorage.getItem(SYNCLOG_KEY)||'[]'); }catch(e){ return []; } })(),
+      exitbak:(function(){ try{ return JSON.parse(localStorage.getItem('moxia-exitbak-meta')||'null'); }catch(e){ return null; } })(),
+      filebkAt:(function(){ try{ return Number(localStorage.getItem('moxia-filebk-at'))||0; }catch(e){ return 0; } })(),
+      lsKeys:(function(){
+        var out={};
+        try{ for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(!k) continue; out[k]=String((localStorage.getItem(k)||'').length); } }catch(e){}
+        return out;
+      })()
+    };
+    function save(){
+      var blob = new Blob([JSON.stringify(pack,null,2)], {type:'application/json'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'moxia-诊断-' + new Date().toISOString().slice(0,10) + '.json';
+      document.body.appendChild(a); a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 300);
+      tip('诊断包已导出（不含正文内容，只有结构与日志）');
+    }
+    if (navigator.storage && navigator.storage.estimate){
+      navigator.storage.estimate().then(function(e){
+        pack.storage = { usage:e.usage||0, quota:e.quota||0 };
+        save();
+      }, save);
+    } else save();
+  }
+  window.__mxDiag = exportDiag;
+
+  /* ---------- 五、手机「分享到墨闸」接收（PWA share_target） ---------- */
+  function handleShareIn(){
+    var p;
+    try{ p = new URLSearchParams(location.search||''); }catch(e){ return; }
+    var isNew = p.get('new')==='1';
+    var isCheck = p.get('check')==='fs';
+    var hasShare = p.get('share')==='1' || p.get('text') || p.get('shared');
+    if (!isNew && !isCheck && !hasShare) return;
+    var t = (p.get('title')||'').trim();
+    var x = (p.get('text')||'').trim();
+    var u = (p.get('url')||'').trim();
+    if (u && x.indexOf(u) < 0) x = x ? (x + '\n' + u) : u;
+    try{ history.replaceState(null, '', location.pathname); }catch(e){}
+    var tries = 0;
+    (function waitReady(){
+      var grid = byId('grid');
+      if (!grid && tries++ < 40) return setTimeout(waitReady, 150);
+      setTimeout(function(){
+        try{
+          if (isCheck){ openFsCheck(); return; }
+          if (isNew || (!t && !x)){ openEditor(null); if (t || x) tip('已新建一张空白灵感'); return; }
+          openEditor(null);
+          if (!t && !x) return;
+          var ft = byId('f-title'), fc = byId('f-content');
+          if (ft && t) ft.value = t.slice(0,60);
+          if (fc && x) fc.value = x.slice(0, 20000);
+          try{ scheduleDraft(); }catch(e){}
+          tip('已把分享进来的内容填进「新建灵感」，确认后点保存');
+        }catch(e){}
+      }, 260);
+    })();
+  }
+  window.addEventListener('load', function(){ setTimeout(handleShareIn, 400); });
+
+  /* ---------- 六、按钮挂载 ---------- */
+  function bind(){
+    var a = byId('btn-snap-diff'); if (a) a.addEventListener('click', openSnapDiff);
+    var b = byId('btn-fs-check'); if (b) b.addEventListener('click', openFsCheck);
+    var c = byId('btn-diag-pack'); if (c) c.addEventListener('click', exportDiag);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
 })();
 
 })();
