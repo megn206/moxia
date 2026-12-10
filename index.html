@@ -11101,7 +11101,7 @@ function moTLSortBy(mode, track){
   }
   return {mode:mode, undated:undated};
 }
-window.TL_SORT_MODES=TL_SORT_MODES; window.moTLSortBy=moTLSortBy; window.tlSortMode=tlSortMode;
+window.TL_SORT_MODES=TL_SORT_MODES; window.moTLSortBy=moTLSortBy; window.tlSortMode=tlSortMode; window.tlSortIds=tlSortIds;
 function moTLDateMap(d){
   var map={};
   MO_TRACKS.forEach(function(tr){
@@ -11439,6 +11439,7 @@ function moTLDateMap(d){
   var tlpTag = '';   // 标签筛选（空=全部）
   var DRAG_ID = null;
   var lastKey = '', lastWallKey = null;
+  var fanSortCache = { key: '', ids: [] };   // 牌堆随机顺序缓存，翻页/重绘之间保持稳定
 
   function data(){ try { return moTLData(); } catch(e){ return { active:'all', trackOf:{}, orders:{main:[],sub:[],memo:[],omit:[]}, omitFrom:{} }; } }
   function trackOf(id){ var d = data(); return d.trackOf[id] || null; }
@@ -11448,7 +11449,7 @@ function moTLDateMap(d){
   function fanList(){
     var d = data();
     var qq = q.trim().toLowerCase();
-    return cards.filter(function(c){
+    var list = cards.filter(function(c){
       if (fanCat === '⭐ 收藏') { if (!c.starred) return false; }
       else if (fanCat && (c.category || '其他') !== fanCat) return false;
       if (tlpTag && (c.tags || []).indexOf(tlpTag) < 0) return false;
@@ -11459,6 +11460,20 @@ function moTLDateMap(d){
       }
       return true;
     });
+    var mode = window.tlSortMode ? window.tlSortMode() : 'date';
+    var byId = {};
+    list.forEach(function(c){ byId[c.id] = c; });
+    var key = mode + '|' + fanCat + '|' + tlpTag + '|' + qq + '|' + (showAll ? 1 : 0) + '|' + list.length;
+    var ids;
+    if (mode === 'random' && fanSortCache.key === key){
+      ids = fanSortCache.ids.filter(function(id){ return !!byId[id]; });
+    } else {
+      var rawIds = list.map(function(c){ return c.id; });
+      var res = window.tlSortIds ? window.tlSortIds(rawIds, mode) : { ids: rawIds };
+      ids = res.ids;
+      if (mode === 'random') fanSortCache = { key: key, ids: ids.slice() };
+    }
+    return ids.map(function(id){ return byId[id]; }).filter(Boolean);
   }
 
   function tlpRenderCats(){
