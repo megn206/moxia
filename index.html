@@ -5970,18 +5970,21 @@ if(relDropBtn){
     }
   });
 }
-/* 把灵感卡片拖到写作台 dock 的「✍ 写作」按钮：切到写作，再拖到编辑区放置 */
-var waWriteBtn=document.querySelector('#wa-dock .wa-dock-mode[data-m="write"]');
-if(waWriteBtn){
-  waWriteBtn.addEventListener('dragover', function(e){
-    e.preventDefault(); e.dataTransfer.dropEffect='copy';
-    if(!window.__waGhostArmed && window.__curMode!=='write'){
-      window.__waGhostArmed=true;
-      if(window.__switchMode) window.__switchMode('write');
-      showToast('已切换到写作，继续拖到中间编辑区放置', false);
-    }
-  });
+/* 把灵感卡片拖到写作台 dock 的「✍ 写作」按钮：切到写作，再拖到编辑区放置（写作台 DOM 在后文，延迟绑定） */
+function bindWaWriteDrop(){
+  var waWriteBtn=document.querySelector('#wa-dock .wa-dock-mode[data-m="write"]');
+  if(waWriteBtn){
+    waWriteBtn.addEventListener('dragover', function(e){
+      e.preventDefault(); e.dataTransfer.dropEffect='copy';
+      if(!window.__waGhostArmed && window.__curMode!=='write'){
+        window.__waGhostArmed=true;
+        if(window.__switchMode) window.__switchMode('write');
+        showToast('已切换到写作，继续拖到中间编辑区放置', false);
+      }
+    });
+  }
 }
+if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', bindWaWriteDrop); } else { bindWaWriteDrop(); }
 /* 任意卡片开始拖动时记录其 id；拖到按钮切换后松手时接上继续拖 */
 document.addEventListener('dragstart', function(e){
   var card=e.target && e.target.closest ? e.target.closest('.card') : null;
@@ -12298,21 +12301,23 @@ function moTLDateMap(d){
   });
   sync();
 
-  /* 标题栏模式切换 */
-  var wlib = document.getElementById('wa-top-lib');
-  if (wlib) wlib.addEventListener('click', function(){ var t = document.getElementById('wa-dock-lib'); if (t) t.click(); });
-  var wppl = document.getElementById('wa-top-people');
-  if (wppl) wppl.addEventListener('click', function(){ var t = document.getElementById('wa-dock-people'); if (t) t.click(); });
-
-  var ww = document.getElementById('wa-to-write');
-  if (ww) ww.addEventListener('click', function(){ try { showToast('当前已在写作模式', false); } catch(e){} });
-  ['wa-to-rel','wa-to-tl'].forEach(function(id){
-    var b = document.getElementById(id);
-    if (!b) return;
-    b.addEventListener('click', function(){
-      if (window.__switchMode) try { window.__switchMode(id === 'wa-to-rel' ? 'rel' : 'tl'); } catch(e){}
+  /* 标题栏模式切换（写作台 DOM 在后文，需延迟到就绪后绑定，否则按钮取不到、点击无反应） */
+  function bindWaTopbar(){
+    var wlib = document.getElementById('wa-top-lib');
+    if (wlib) wlib.addEventListener('click', function(){ var t = document.getElementById('wa-dock-lib'); if (t) t.click(); });
+    var wppl = document.getElementById('wa-top-people');
+    if (wppl) wppl.addEventListener('click', function(){ var t = document.getElementById('wa-dock-people'); if (t) t.click(); });
+    var ww = document.getElementById('wa-to-write');
+    if (ww) ww.addEventListener('click', function(){ try { showToast('当前已在写作模式', false); } catch(e){} });
+    ['wa-to-rel','wa-to-tl'].forEach(function(id){
+      var b = document.getElementById(id);
+      if (!b) return;
+      b.addEventListener('click', function(){
+        if (window.__switchMode) try { window.__switchMode(id === 'wa-to-rel' ? 'rel' : 'tl'); } catch(e){}
+      });
     });
-  });
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', bindWaTopbar); } else { bindWaTopbar(); }
   /* 写作台打开时给 body 加 mode-write-body（原代码这条 CSS 一直没生效，因为没有类） */
   var WA = document.getElementById('write-app');
   if (WA){
