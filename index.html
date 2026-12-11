@@ -15851,8 +15851,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       <button type="button" id="wa-top-lib" class="wa-btn-mini" title="素材库：本册全部灵感/人物/伏笔卡，点击插入引用">📇 素材库</button>
         <button type="button" id="wa-top-people" class="wa-btn-mini" title="人物出场统计：统计当前章节提到的人物卡">👥 人物出场</button>
         <button type="button" id="wa-preview" class="wa-btn-mini" title="阅读预览当前章节">📖 预览</button>
-      <button type="button" id="wa-tidy" class="wa-btn-mini" title="自动整理：清洗当前章节正文排版、清理全书空章节">🧹 整理</button>
-      <button type="button" id="wa-smart-layout" class="wa-btn-mini" title="自动智能排版：首行缩进 / 对话分行 / 段落规整（本地规则）">✨ 排版</button>
+      <button type="button" id="wa-tidy" class="wa-btn-mini" title="整理排版：清洗空白、统一首行缩进、对话分行、清理空章（遍历本书全部章节，可撤销）">🧹 整理</button>
+      <button type="button" id="wa-smart-layout" class="wa-btn-mini" hidden title="已并入「整理」">✨ 排版</button>
       <button type="button" id="wa-auto-layout" class="wa-btn-mini" title="自动排版模式：回车自动段落间隔（空两行）；Shift+回车=单换行">⚡ 自动排版</button>
       <button type="button" id="wa-export" class="wa-btn-mini" title="导出整本作品为 TXT">⬇ 导出TXT</button>
     </span>
@@ -15992,12 +15992,15 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     </div>
   </div>
   <div class="overlay" id="wa-tidy-modal">
-    <div class="modal" style="max-width:470px">
-      <h3 class="serif">🧹 自动整理</h3>
+    <div class="modal" style="max-width:500px">
+      <h3 class="serif">🧹 整理排版</h3>
       <div class="wa-tidy-info" id="wa-tidy-info"></div>
       <div class="wa-tidy-items">
-        <label class="wa-tidy-item"><input type="checkbox" id="wa-tidy-clean" checked> <span>清洗当前章节正文排版<span class="wa-tidy-sub">去行首/行尾空白、合并多余空行（保留段落间空行）</span></span></label>
-        <label class="wa-tidy-item"><input type="checkbox" id="wa-tidy-empty" checked> <span>清理全书空章节<span class="wa-tidy-sub">无标题且无正文的章节卡（含未命名占位），删除后不可撤销</span></span></label>
+        <label class="wa-tidy-item"><input type="checkbox" id="wa-tidy-clean" checked> <span>清洗排版空白<span class="wa-tidy-sub">清除行尾多余空白、合并段间连续空行（段落之间最多保留一个空行）；保留段首缩进</span></span></label>
+        <label class="wa-tidy-item"><input type="checkbox" id="wa-tidy-indent" checked> <span>首行缩进<span class="wa-tidy-sub">每段开头空两格；统一为全角空格，已有缩进先归一化、不重复叠加，空段不补空格</span>
+          <select id="wa-tidy-indent-n" title="首行缩进格数（1 格 = 1 个全角空格）" style="margin-left:8px;padding:2px 8px;border-radius:6px;border:1px solid var(--line);background:var(--input-bg);color:var(--ink);font-size:12px;font-family:inherit"><option value="1">1 格</option><option value="2" selected>2 格</option><option value="3">3 格</option><option value="4">4 格</option><option value="6">6 格</option><option value="8">8 格</option></select></span></label>
+        <label class="wa-tidy-item"><input type="checkbox" id="wa-tidy-dialog" checked> <span>对话分行<span class="wa-tidy-sub">一行里连续的多句对话自动拆成独立行，更符合网文阅读习惯</span></span></label>
+        <label class="wa-tidy-item"><input type="checkbox" id="wa-tidy-empty" checked> <span>清理空章节<span class="wa-tidy-sub">无标题且无正文的章节移入可恢复区；整理前已自动存一份本书快照，可撤销</span></span></label>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn ghost" id="wa-tidy-cancel">取消</button>
@@ -16669,53 +16672,107 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.__waOpen=openWrite; window.__waClose=closeWrite;
 
   /* —— 自动整理：清洗当前章节正文排版 + 清理全书空章节（本地规则，一键执行） —— */
-  function wbCleanContent(t){
-    var s=String(t||'');
-    s=s.replace(/[ \t\u3000]+$/gm,'');
-    s=s.replace(/^[ \t\u3000]+/gm,'');
-    s=s.replace(/\n{2,}/g,'\n\n');
-    s=s.replace(/^\n+|\n+$/g,'');
-    return s;
+  /* 行首空白归一化：剥离各类空白（半角空格 / Tab / NBSP / 全角空格），返回残留内容 */
+  function wbLeadSplit(line){
+    var m=line.match(/^[ \t\xa0\u3000]+/);
+    return { rest:line.slice(m?m[0].length:0) };
   }
+  /* 整理排版引擎：清洗行尾/段间空行 + 统一首行缩进 + 对话分行；空段不补空格、已有缩进不重复叠加 */
+  function wbNormalizeChap(t, o){
+    o=o||{};
+    var s=String(t||'').replace(/\r\n?/g,'\n');
+    var indentN=o.indent?Math.max(1,Math.min(12,parseInt(o.indentN,10)||2)):0;
+    var pre=''; for(var k=0;k<indentN;k++) pre+='　';
+    var raw=s.split('\n'), out=[];
+    for(var i=0;i<raw.length;i++){
+      var rest=raw[i];
+      if(o.indent){ rest=wbLeadSplit(raw[i]).rest; }
+      if(!rest.trim()){ out.push(''); continue; }
+      var seg=rest.replace(/[ \t\xa0\u3000]+$/,'');
+      if(o.dialog){
+        var dl=wbSplitDialogs(seg), tmp=[];
+        for(var j=0;j<dl.length;j++){ var d=dl[j]; tmp.push(pre?pre+d:d); }
+        seg=tmp.join('\n');
+      } else if(o.indent){ seg=pre+seg; }
+      out.push(seg);
+    }
+    var r=out.join('\n');
+    r=r.replace(/\n{3,}/g,'\n\n');
+    return r.replace(/^\n+|\n+$/g,'');
+  }
+  var TIDY_SNAP_KEY='moxia-wa-preTidy';
   function openTidy(){
     var b=wbCur(), c=wbCurChap();
     if(!b){ wbToast('请先新建作品'); return; }
     var chaps=b.chaps||[];
     var empty=chaps.filter(function(x){ return !(x.title||'').trim()&&!(x.content||'').trim(); }).length;
-    var info='当前作品「'+esc(b.name)+'」：'+(b.vols||[]).length+' 卷 · '+chaps.length+' 章';
-    if(c){ info+='，当前章节 '+wbWords(c.content)+' 字'; }
+    var info='当前作品「'+esc(b.name)+'」：'+(b.vols||[]).length+' 卷 · '+chaps.length+' 章，将整理本书全部章节';
+    if(c){ info+='；当前章节 '+wbWords(c.content)+' 字'; }
     info+='<br>检测到空章节 <b>'+empty+'</b> 个。';
     $('wa-tidy-info').innerHTML=info;
     $('wa-tidy-result').hidden=true;
+    var icb=$('wa-tidy-indent'); if(icb) icb.checked=!!indentCfg.on;
+    var nSel=$('wa-tidy-indent-n'); if(nSel) nSel.value=String(indentCfg.n||2);
     var tm=$('wa-tidy-modal'); if(tm) tm.classList.add('show');
+  }
+  function restorePreTidy(){
+    var raw=null; try{ raw=localStorage.getItem(TIDY_SNAP_KEY); }catch(e){}
+    if(!raw){ wbToast('没有可恢复的快照'); return; }
+    try{
+      var snap=JSON.parse(raw);
+      WB.books=snap.data.books; WB.cur=snap.data.cur; WB.curChap=snap.data.curChap;
+      WB._updatedAt=Date.now(); wbSave();
+      renderTree(); renderEditor(); renderSide();
+      var rr=$('wa-tidy-result'); if(rr){ rr.innerHTML='✓ 已恢复到整理前快照'; rr.hidden=false; }
+      wbToast('已恢复整理前');
+    }catch(e){ wbToast('快照恢复失败'); }
   }
   function runTidy(){
     var b=wbCur(); if(!b) return;
+    var o={
+      clean:$('wa-tidy-clean').checked,
+      indent:$('wa-tidy-indent').checked,
+      indentN:parseInt(($('wa-tidy-indent-n')||{}).value,10)||2,
+      dialog:$('wa-tidy-dialog').checked,
+      empty:$('wa-tidy-empty').checked
+    };
+    /* 缩进设置同步到实时回车缩进，避免批量整理与打字时缩进不一致 */
+    indentCfg.on=o.indent; indentCfg.n=o.indentN; indentSave();
+    /* 整理前先存一份本书快照，便于撤销 */
+    var hasSnap=false;
+    try{ localStorage.setItem(TIDY_SNAP_KEY, JSON.stringify({data:WB, at:Date.now()})); hasSnap=true; }catch(e){}
     var log=[]; var did=false;
-    var doClean=$('wa-tidy-clean').checked;
-    var doEmpty=$('wa-tidy-empty').checked;
-    if(doClean){
-      var c=wbCurChap();
-      if(c){
-        var before=c.content||'';
-        var after=wbCleanContent(before);
-        if(after!==before){ c.content=after; c.updatedAt=Date.now(); did=true; log.push('✓ 当前章节正文已清洗（清理 '+(before.length-after.length)+' 处空行/空白）'); }
-        else { log.push('· 当前章节正文已很干净，无需清洗'); }
-      } else { log.push('· 未打开章节，跳过正文清洗'); }
-    }
-    var removed=0;
-    if(doEmpty){
-      var chaps=b.chaps||[];
-      var keep=chaps.filter(function(x){ return (x.title||'').trim()||(x.content||'').trim(); });
-      removed=chaps.length-keep.length;
-      if(removed){ b.chaps=keep; did=true; if(WB.curChap&&!b.chaps.some(function(x){ return x.id===WB.curChap; })){ WB.curChap=b.chaps.length?b.chaps[0].id:null; } }
-      log.push(removed?('✓ 已删除空章节 '+removed+' 个，剩余 '+(b.chaps||[]).length+' 章'):'· 没有空章节需要清理');
+    var changed=0, removed=0, words=0;
+    b._recycle=b._recycle||[];
+    var keep=[];
+    (b.chaps||[]).forEach(function(c){
+      var before=c.content||'';
+      var after=(o.clean||o.indent||o.dialog)?wbNormalizeChap(before,o):before;
+      var isEmpty=!(c.title||'').trim()&&!(after||'').trim();
+      if(o.empty && isEmpty){
+        removed++;
+        b._recycle.push(Object.assign({}, c, {recycledAt:Date.now()}));
+        did=true; return;
+      }
+      if(after!==before){ c.content=after; c.updatedAt=Date.now(); changed++; did=true; }
+      keep.push(c);
+    });
+    b.chaps=keep;
+    if(removed && WB.curChap && !b.chaps.some(function(x){ return x.id===WB.curChap; })){
+      WB.curChap=b.chaps.length?b.chaps[0].id:null;
     }
     if(did) wbSave();
     renderTree(); renderEditor(); renderChapMeta(b,wbCurChap()); renderSide();
-    var wc=0; (b.chaps||[]).forEach(function(x){ wc+=wbWords(x.content||''); });
-    log.push('整理后全书 '+wc+' 字 · '+(b.vols||[]).length+' 卷 '+(b.chaps||[]).length+' 章');
+    (b.chaps||[]).forEach(function(x){ words+=wbWords(x.content||''); });
+    if(changed===0 && removed===0){
+      log.push('✓ 内容已符合排版，无需调整；全书 '+words+' 字 · '+(b.vols||[]).length+' 卷 '+b.chaps.length+' 章');
+    } else {
+      log.push('✓ 已整理 '+changed+' 章'+(removed?('，空章 '+removed+' 个已移入可恢复区'):'')+'；整理后全书 '+words+' 字 · '+(b.vols||[]).length+' 卷 '+b.chaps.length+' 章');
+    }
+    if(hasSnap) log.push('<button type="button" class="btn ghost" id="wa-tidy-undo" style="margin-top:6px;padding:5px 12px;font-size:12px">↩ 撤销本次整理（恢复快照）</button>');
     var r=$('wa-tidy-result'); r.hidden=false; r.innerHTML=log.join('<br>');
+    var undo=$('wa-tidy-undo');
+    if(undo) undo.addEventListener('click', restorePreTidy);
     wbToast('整理完成');
   }
   var tidyBtn=$('wa-tidy');
@@ -16792,7 +16849,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var sm=$('wa-smart-modal'); if(sm) sm.classList.remove('show');
   }
   var smartBtn=$('wa-smart-layout');
-  if(smartBtn) smartBtn.addEventListener('click', openSmart);
+  if(smartBtn) smartBtn.addEventListener('click', openTidy);
   var smartRun=$('wa-smart-run');
   if(smartRun) smartRun.addEventListener('click', runSmart);
   var smartCancel=$('wa-smart-cancel');
@@ -17138,10 +17195,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     if(e.isComposing||e.keyCode===229) return;
     e.preventDefault();
     var brs = autoOn ? '<br><br>' : '<br>';
-    var pre = indentCfg.on ? indentSpaces() : '';
     try{
       var sel=window.getSelection();
       if(!sel || !sel.rangeCount){ return; }
+      var pre = indentCfg.on ? indentSpaces() : '';
+      /* 空段回车不补缩进：光标前一行去掉缩进/空白后为空，就不再往新段堆全角空格 */
+      if(pre){
+        var an0=sel.anchorNode, beforeTxt='';
+        if(an0 && an0.nodeType===3){ beforeTxt=an0.nodeValue.slice(0, sel.anchorOffset||0); }
+        if(!beforeTxt.trim()) pre='';
+      }
       var rng=sel.getRangeAt(0);
       rng.deleteContents();
       var brCnt = autoOn ? (blankN+1) : 1;
