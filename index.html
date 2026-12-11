@@ -2628,6 +2628,8 @@ body.mode-idea-body .dock-mode-rel,body.mode-write-body .dock-mode-rel{display:n
 body.mode-tl-body header{display:none}
 
 body.mode-tl-body #fab,body.mode-tl-body #tl-bar,body.mode-tl-body #btn-tl-toggle{display:none!important}
+/* 时间线模式下整体隐藏普通灵感墙，避免窄屏/横屏下 #tl-page 覆盖高度或背景漏出时墙卡从背后透出叠在轨道卡上 */
+body.mode-tl-body .toolbar,body.mode-tl-body .search-bar,body.mode-tl-body .cat-bar,body.mode-tl-body .tag-bar,body.mode-tl-body .stats,body.mode-tl-body .backup-hint,body.mode-tl-body main,body.mode-tl-body footer{display:none!important}
 #tl-page{display:none;position:fixed;inset:0;z-index:999;background:var(--bg);color:var(--ink);flex-direction:column;overflow:hidden}
 body.mode-tl-body #tl-page{display:flex}
 .tlp-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--card) 84%,transparent);backdrop-filter:blur(8px);flex:none}
