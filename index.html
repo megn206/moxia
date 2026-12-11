@@ -3228,7 +3228,7 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
       <button class="btn ghost" id="tlp-quick" title="时间线快捷功能">⏳ 快捷</button>
       <button class="btn ghost" id="tlp-dock-toggle" title="打开 / 收起功能区">🛠 功能区</button>
       <select class="btn ghost tlp-laysel" id="tlp-sort-sel" title="时间线排列方式" aria-label="时间线排列方式"></select>
-      <button class="btn ghost" id="tlp-sort" title="按当前所选方式一键排序">📅 按日期排</button>
+      <button class="btn ghost" id="tlp-sort" title="按当前所选方式排列上方待整理牌堆">🗂 排列牌堆</button>
       <button class="btn ghost" id="tlp-back">← 返回灵感</button>
     </span>
   </div>
@@ -3345,7 +3345,7 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
       <div class="dock-sec">⏳ 时间线</div>
       <select class="btn ghost tlp-laysel" id="dock-tl-layout" title="卡片排列方式" aria-label="卡片排列方式"><option value="row">排列：横排一行</option><option value="grid">排列：网格多行</option><option value="col">排列：纵列到底</option></select>
       <select class="btn ghost tlp-laysel" id="dock-tl-sort-sel" title="时间线排列方式" aria-label="时间线排列方式"></select>
-      <button class="btn ghost" id="dock-tl-sort" title="按当前所选方式一键排序">📅 按日期排</button>
+      <button class="btn ghost" id="dock-tl-sort" title="按当前所选方式排列上方待整理牌堆">🗂 排列牌堆</button>
       <button class="btn ghost" id="dock-tl-md" title="导出当前时间线为 Markdown">⬇ 导出 MD</button>
       <button class="btn ghost" id="dock-tl-csv" title="导出当前时间线为 CSV">⬇ 导出 CSV</button>
       <button class="btn ghost" id="dock-tl-undated" title="切换：牌堆只显示未入线的 / 显示全部">👁 显示全部卡片</button>
@@ -11084,22 +11084,15 @@ function tlSortIds(ids, mode){
   return {ids:ids, undated:undated};
 }
 function moTLSortBy(mode, track){
+  // 排序只作用于上方待整理牌堆；下方已排好的时间线轨道保持手动顺序，不再被重排
   mode=mode||tlSortMode();
-  var d=moTLData();
-  var tracks=(track&&track!=='all')?[track]:MO_TRACKS.map(function(t){ return t.id; }).filter(function(id){ return id!=='omit'; });
-  var undated=0;
-  tracks.forEach(function(t){
-    var res=tlSortIds(d.orders[t]||[], mode);
-    d.orders[t]=res.ids; undated+=res.undated;
-  });
-  moTLSave(d); window._trackCache=null;
   try{ localStorage.setItem(TL_SORT_KEY, mode); }catch(e){}
   if(window.__moTLRefresh) window.__moTLRefresh();
   if(window.__moTLOpenFan) window.__moTLOpenFan();
   if(typeof showToast==='function'){
-    showToast('已按「'+tlSortModeName(mode)+'」排序'+(undated?'（'+undated+' 张无日期排在最后）':''), false);
+    showToast('已按「'+tlSortModeName(mode)+'」排列上方牌堆', false);
   }
-  return {mode:mode, undated:undated};
+  return {mode:mode, undated:0};
 }
 window.TL_SORT_MODES=TL_SORT_MODES; window.moTLSortBy=moTLSortBy; window.tlSortMode=tlSortMode; window.tlSortIds=tlSortIds;
 function moTLDateMap(d){
@@ -11186,7 +11179,7 @@ function moTLDateMap(d){
   if(BTN) BTN.addEventListener('click', function(){ show(BAR.hidden); });
   var c1=document.getElementById('tl-bar-close'); if(c1) c1.addEventListener('click', function(){ show(false); });
   var fb=document.getElementById('tl-bar-full'); if(fb) fb.addEventListener('click', function(){ if(window.__switchMode) window.__switchMode('tl'); });
-  var s1=document.getElementById('tl-bar-sort'); if(s1) s1.addEventListener('click', function(){ if(window.__tlSortApply) window.__tlSortApply(); else { moTLSort(moTLData().active); showToast('已按日期 + 时间标记自动排序', false); } });
+  var s1=document.getElementById('tl-bar-sort'); if(s1) s1.addEventListener('click', function(){ if(window.__tlSortApply) window.__tlSortApply(); else if(window.moTLSortBy) window.moTLSortBy(); });
   /* v149：面板内搜索（标题/正文/标签），Esc 清空 */
   var SEARCH=document.getElementById('tl-bar-search'), qT=0;
   if(SEARCH){
@@ -11363,7 +11356,6 @@ function moTLDateMap(d){
     showToast('已排入「'+moTrackName(track)+'」', false);
   });
   PAGE.addEventListener('dblclick', function(e){ var it=e.target.closest('.tlp-card, .tlp-pool-item'); if(it && findCard(it.dataset.id) && typeof openEditor==='function') openEditor(it.dataset.id); });
-  var sortBtn=document.getElementById('tlp-sort'); if(sortBtn) sortBtn.addEventListener('click', function(){ moTLSort(moTLData().active); });
   var backBtn=document.getElementById('tlp-back'); if(backBtn) backBtn.addEventListener('click', function(){ if(window.__switchMode) window.__switchMode('idea'); });
   window.__moTLOpen=function(){ render(); if(window.__tlStripNow) window.__tlStripNow(); };
   /* v141 手机端性能：没有变化就不整页重建（原来每 2.5 秒无条件 render，滚动顿） */
@@ -12046,35 +12038,6 @@ function moTLDateMap(d){
   });
   PAGE.addEventListener('mousedown', function(e){
     if (ED && !ED.hidden && !e.target.closest('#tlp-editor') && !e.target.closest('.tlp-fancard, .tlp-stripcard')) closeEditor();
-  });
-
-  /* 按日期排（接上新布局） */
-  var SORTBTN = document.getElementById('tlp-sort');
-  if (SORTBTN) SORTBTN.addEventListener('click', function(){
-    var act = (data().active || 'all');
-    var d = data();
-    var targets = (act === 'all') ? MO_TRACKS.map(function(t){ return t.id; }) : [act];
-    targets.forEach(function(t){
-      var arr = (d.orders[t] || []).slice();
-      arr.sort(function(a, b){
-        var ca = findCard(a), cb = findCard(b);
-        var da = (ca && ca.date) ? String(ca.date) : '';
-        var db = (cb && cb.date) ? String(cb.date) : '';
-        if (!da && db) return 1;          // 无日期 → 排最后
-        if (da && !db) return -1;
-        if (da !== db) return da < db ? -1 : 1;
-        var na = Number(String((ca && ca.timeline) || '').replace(/\D/g, '')) || 0;
-        var nb = Number(String((cb && cb.timeline) || '').replace(/\D/g, '')) || 0;
-        if (na !== nb) return na - nb;
-        return String((ca && ca.title) || '').localeCompare(String((cb && cb.title) || ''), 'zh');
-      });
-      d.orders[t] = arr;
-    });
-    moTLSave(d); window._trackCache = null;
-    SEL.clear(); refresh();
-    var undated = 0;
-    targets.forEach(function(t){ (d.orders[t] || []).forEach(function(id){ var c = findCard(id); if (c && !c.date) undated++; }); });
-    showToast('已按日期排序' + (undated ? '（' + undated + ' 张无日期排在最后）' : ''), false);
   });
 
   /* 导出 Markdown / CSV */
