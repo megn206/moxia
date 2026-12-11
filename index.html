@@ -15325,7 +15325,7 @@ var MX_VER = 'v160';
   }
   var saved=localStorage.getItem(VIS_KEY);
   var narrow=window.innerWidth<=900 || (window.matchMedia&&window.matchMedia('(pointer:coarse)').matches);
-  if(narrow){ panel.classList.add('hidden'); toggle.classList.remove('show'); }
+  if(narrow){ panel.classList.add('hidden'); toggle.classList.add('show'); }
   else{ setVisible(saved==null?true:saved==='1'); }
 
   toggle.addEventListener('click',function(){setVisible(true);});
