@@ -4339,8 +4339,18 @@ window.__smokeErrors = window.__smokeErrors || [];
     return a;
   }
   var ITER = 4096;
-  function encStr(text, pass) {
-    if (!pass) return text;
+  /* PBKDF2 派生密钥按口令缓存：整段同步只派生一次 AES 密钥，
+     不再逐张卡片重复 4096 次迭代（旧实现每张约 70ms，数千张会把弱机主线程占满到无法点击）。 */
+  var _keyCache = { pass: null, key: null };
+  function deriveKey(pass) {
+    if (_keyCache.pass === pass && _keyCache.key) return _keyCache.key;
+    var fixedSalt = utf8('moxia-ic-key-v1');
+    var key = pbkdf2(pass, fixedSalt, ITER, 32);
+    _keyCache.pass = pass; _keyCache.key = key;
+    return key;
+  }
+  /* 旧格式 IC1：每卡独立随机盐，解密时按旧路径兼容存量云端数据 */
+  function encV1(text, pass) {
     var salt = randomBytes(16), iv = randomBytes(12);
     var key = pbkdf2(pass, salt, ITER, 32);
     var packed = aesGcmEncrypt(key, iv, utf8(text));
@@ -4348,12 +4358,30 @@ window.__smokeErrors = window.__smokeErrors || [];
     env.set(salt); env.set(iv, 16); env.set(packed, 28);
     return 'IC1.' + b64(env);
   }
-  function decStr(env, pass) {
-    if (!pass) return env;
-    if (String(env).indexOf('IC1.') !== 0) throw new Error('数据不是本工具加密的，或口令模式不一致');
+  function decV1(env, pass) {
     var b = unb64(String(env).slice(4));
     var key = pbkdf2(pass, b.subarray(0, 16), ITER, 32);
     return fromUtf8(aesGcmDecrypt(key, b.subarray(16, 28), b.subarray(28)));
+  }
+  function encStr(text, pass) {
+    if (!pass) return text;
+    var iv = randomBytes(12);
+    var key = deriveKey(pass);
+    var packed = aesGcmEncrypt(key, iv, utf8(text));
+    var env = new Uint8Array(12 + packed.length);
+    env.set(iv); env.set(packed, 12);
+    return 'IC2.' + b64(env);
+  }
+  function decStr(env, pass) {
+    if (!pass) return env;
+    var s = String(env);
+    if (s.indexOf('IC2.') === 0) {
+      var b = unb64(s.slice(4));
+      var key = deriveKey(pass);
+      return fromUtf8(aesGcmDecrypt(key, b.subarray(0, 12), b.subarray(12)));
+    }
+    if (s.indexOf('IC1.') === 0) return decV1(env, pass);
+    throw new Error('数据不是本工具加密的，或口令模式不一致');
   }
   root.IdeaCrypto = { encStr: encStr, decStr: decStr };
 })(window);
