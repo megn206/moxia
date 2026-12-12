@@ -4395,7 +4395,9 @@ var DIRTY_KEY = KEY + '-dirty';       // {id: 1} 待推送
 var DEL_KEY = KEY + '-deleted';       // {id: deletedAt} 删除墓碑
 var LEGACY_KEY = KEY + '-legacy';     // 旧版纯本地数据迁移标记
 var REM_CATS_KEY = KEY + '-cats-removed';  // 用户明确删除、禁止反推复活的分类名
-var BOOTING = true;                   // 本地镜像加载完成前不渲染
+var BOOTING = true;
+/* 系统兜底分类：空分类 / 已删除分类卡片的统一归处，永久保留，不可被删除或移出列表 */
+var FALLBACK_CAT = '其他';
 var CATS = [
   {name:'人物',  color:'#d9775f'},
   {name:'人物卡',color:'#e06a8a'},
@@ -4408,12 +4410,21 @@ var CATS = [
 ];
 try{
   var _cc = JSON.parse(localStorage.getItem(KEY+'-cats-custom')||'null');
+  if(Array.isArray(_cc)){
+    var _before = _cc.length;
+    _cc = _cc.filter(function(x){ return x && x.name && !isRemovedCat(x.name); });
+    if(_cc.length !== _before){ try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(_cc)); }catch(e){} }
+  }
   if(Array.isArray(_cc) && _cc.length) {
     var _have = {}; _cc.forEach(function(x){ _have[x.name]=1; });
     if(!_have['人物卡'] && !isRemovedCat('人物卡')) _cc.push({name:'人物卡', color:'#e06a8a'});
     if(!_have['伏笔卡'] && !isRemovedCat('伏笔卡')) _cc.push({name:'伏笔卡', color:'#b48ad9'});
     CATS = _cc;
   }
+  /* 兜底分类永久保留：从已删集合移除，并在分类表缺失时补回 */
+  dropRemovedCat(FALLBACK_CAT);
+  if(!CATS.some(function(x){ return x && x.name===FALLBACK_CAT; }))
+    CATS.push({name:FALLBACK_CAT, color:'#8a8578', shape:'circle'});
 }catch(e){}
 
 function catColor(n){
@@ -4429,10 +4440,16 @@ function removedCats(){ try{ var a=JSON.parse(localStorage.getItem(REM_CATS_KEY)
 function addRemovedCat(n){ n=String(n==null?'':n).trim(); if(!n) return; var a=removedCats(); if(a.indexOf(n)>=0) return; a.push(n); try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(a)); }catch(e){} }
 function dropRemovedCat(n){ n=String(n==null?'':n).trim(); if(!n) return; var a=removedCats().filter(function(x){return x!==n;}); try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(a)); }catch(e){} }
 function isRemovedCat(n){ n=String(n==null?'':n).trim(); return removedCats().indexOf(n)>=0; }
+/* 归一化卡片分类：空串或已被删除的分类名 → 兜底「其他」，保证徽章/筛选/统计口径一致 */
+function normCat(c){
+  var k = (c && c.category != null) ? String(c.category).trim() : '';
+  if (!k || isRemovedCat(k)) k = FALLBACK_CAT;
+  return k;
+}
 function allCatNames(){
   var seen = {}, out = [];
   CATS.forEach(function(c){ if(c && c.name && !seen[c.name]){ seen[c.name] = 1; out.push(c.name); } });
-  cards.forEach(function(c){ var k = (c.category==null||c.category==='') ? '其他' : String(c.category).trim(); if(k && !seen[k] && !isRemovedCat(k)){ seen[k] = 1; out.push(k); } });
+  cards.forEach(function(c){ var k = normCat(c); if(k && k!==FALLBACK_CAT && !seen[k]){ seen[k] = 1; out.push(k); } });
   return out;
 }
 /* v155：卡片里已经出现、但分类配置表里没有的分类，自动补进 CATS。
@@ -4443,9 +4460,8 @@ function ensureCatsFromCards(){
   var have = {}, changed = false;
   CATS.forEach(function(c){ if(c && c.name) have[c.name] = 1; });
   cards.forEach(function(c){
-    var n = c && c.category != null ? String(c.category).trim() : '';
-    if (!n) n = '其他';
-    if (have[n] || isRemovedCat(n)) return;
+    var n = normCat(c);
+    if (have[n]) return;
     have[n] = 1;
     CATS.push({name:n, color:CAT_PALETTE[CATS.length % CAT_PALETTE.length], shape:'circle'});
     changed = true;
@@ -4792,11 +4808,13 @@ function metaApply(snap, rowUpdated){
   try{
     if (Array.isArray(snap.removed)){
       var merged=removedCats();
-      snap.removed.forEach(function(n){ n=String(n==null?'':n).trim(); if(n && merged.indexOf(n)<0) merged.push(n); });
+      snap.removed.forEach(function(n){ n=String(n==null?'':n).trim(); if(n && n!==FALLBACK_CAT && merged.indexOf(n)<0) merged.push(n); });
       try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(merged)); }catch(e){}
     }
     if (Array.isArray(snap.cats) && snap.cats.length){
       CATS = snap.cats.filter(function(c){ return c && c.name && !isRemovedCat(c.name); });
+      if(!CATS.some(function(x){ return x && x.name===FALLBACK_CAT; }))
+        CATS.push({name:FALLBACK_CAT, color:'#8a8578', shape:'circle'});
       try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(CATS)); }catch(e){}
       if (typeof buildCatPicker==='function') buildCatPicker();
     }
@@ -5741,7 +5759,7 @@ function visible(){
     if (c.scope==='write' || c.scope==='rel') return false;
     if (bookOf(c)!==curBookId()) return false;
     if (filter.cat==='⭐ 收藏' && !c.starred) return false;
-    if (filter.cat!=='全部' && filter.cat!=='⭐ 收藏' && c.category!==filter.cat) return false;
+    if (filter.cat!=='全部' && filter.cat!=='⭐ 收藏' && normCat(c)!==filter.cat) return false;
     if (filter.tag && (c.tags||[]).indexOf(filter.tag)<0) return false;
     if (filter.time){
       var ct = Number(c.createdAt)||0;
@@ -5805,7 +5823,8 @@ function opLevel(){
 }
 /* ---------- 渲染 ---------- */
 function cardHtml(c,i){
-  var color = catColor(c.category);
+  var nc = normCat(c);
+  var color = catColor(nc);
   var tags = (c.tags||[]).map(function(t){
     return '<span class="tag" data-tag="'+esc(t)+'">'+hl('#'+esc(t))+'</span>';
   }).join('');
@@ -5842,8 +5861,8 @@ function cardHtml(c,i){
     + personaHead
     + fsStrip
     + '<div class="card-top">'
-    +   '<span class="cat-dot shape-'+catShape(c.category||'其他')+'" style="background:'+color+'"></span>'
-    +   '<span class="cat-flag">'+esc(c.category||'其他')+'</span>'
+    +   '<span class="cat-dot shape-'+catShape(nc)+'" style="background:'+color+'"></span>'
+    +   '<span class="cat-flag">'+esc(nc)+'</span>'
     +   coverBadge
     +   (c.pinned?'<span class="pin-flag">★ 已置顶</span>':'')
     +   '<span class="card-actions">'
@@ -6676,7 +6695,7 @@ function openEditor(id){
   draftImgs = useDraft ? (draft.imgs||[]).slice() : imgsOf(c).slice();
   draftDirty = false;
   renderStrip();
-  selectCat(useDraft ? (draft.category||'其他') : (c ? (c.category||'其他') : selectedCat));
+  selectCat(useDraft ? normCat(draft) : (c ? normCat(c) : selectedCat));
   $('#editor').classList.add('show');
   var delBtn=$('#btn-del-card'); if(delBtn) delBtn.hidden = !id;
   (function(){ var side=$('#ed-inspire'); if(!side) return;
@@ -6916,7 +6935,8 @@ $('#editor').addEventListener('click', function(e){
 function drawOne(){
   if (cards.length===0){ alert('还没有卡片，先写几个灵感再来抽吧'); return; }
   var c = cards[Math.floor(Math.random()*cards.length)];
-  var color = catColor(c.category);
+  var nc = normCat(c);
+  var color = catColor(nc);
   var imgs = imgsOf(c);
   var imgsHtml = imgs.length
     ? '<div class="draw-imgs">'+imgs.map(function(s,i){
@@ -6924,7 +6944,7 @@ function drawOne(){
       }).join('')+'</div>'
     : '';
   $('#draw-body').innerHTML =
-      '<div class="draw-cat"><span class="cat-dot shape-'+catShape(c.category||'其他')+'" style="background:'+color+'"></span>'+esc(c.category||'其他')+'</div>'
+      '<div class="draw-cat"><span class="cat-dot shape-'+catShape(nc)+'" style="background:'+color+'"></span>'+esc(nc)+'</div>'
     + (c.title?'<div class="draw-title serif">'+esc(c.title)+'</div>':'')
     + '<div class="draw-content">'+esc(c.content||'')+'</div>'
     + imgsHtml
@@ -8065,6 +8085,7 @@ if(booksBtn) booksBtn.addEventListener('click', function(e){
   e.stopPropagation();
   var show=booksPanel.hidden;
   if(show){
+    renderBooksPanel();   /* 打开前按当前卡片实时重算册计数：启动早期 cards 尚未填充时面板会算成 0，打开时刷新一次 */
     var hp=$('#hot-panel'); if(hp) hp.hidden=true; var hb=$('#hot-btn'); if(hb) hb.classList.remove('active');
     if(typeof closeThemePanel==='function') closeThemePanel();
   }
@@ -8365,7 +8386,7 @@ function calReview(){
   var cs=cards.filter(function(x){ return x.scope!=='write' && x.scope!=='rel'; });
   var total=cs.length, words=0;
   cs.forEach(function(x){ words+=String(x.title||'').length+String(x.content||'').length; });
-  var cat={}; cs.forEach(function(x){ var k=x.category||'其他'; cat[k]=(cat[k]||0)+1; });
+  var cat={}; cs.forEach(function(x){ var k=normCat(x); cat[k]=(cat[k]||0)+1; });
   var catArr=Object.keys(cat).map(function(k){ return [k,cat[k]]; }).sort(function(a,b){ return b[1]-a[1]; }).slice(0,6);
   var catMax=catArr.length?catArr[0][1]:1;
   var months=[], now=new Date();
@@ -8465,7 +8486,8 @@ function exportCardImg(id){
   var W=800, pad=46, top=12;
   var cv=document.createElement('canvas'), ctx=cv.getContext('2d');
   function f(px,w){ return (w||400)+' '+px+'px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif'; }
-  var cc=catColor(c.category||'其他');
+  var ncat=normCat(c);
+  var cc=catColor(ncat);
   ctx.font=f(36,700); var titleLines=c.title?wrapLines(ctx,c.title,36,W-pad*2):[];
   var titleH=titleLines.length*48;
   ctx.font=f(21); var bodyLines=wrapLines(ctx,c.content||'',21,W-pad*2);
@@ -8481,10 +8503,10 @@ function exportCardImg(id){
   // 顶部色条
   ctx.fillStyle=cc; ctx.fillRect(0,0,W,top);
   // 分类徽章
-  ctx.font=f(15,600); var catW=ctx.measureText(c.category||'其他').width+26;
+  ctx.font=f(15,600); var catW=ctx.measureText(ncat).width+26;
   ctx.fillStyle=cc; roundRect(ctx,pad,top+20,catW,30,15); ctx.fill();
   ctx.fillStyle='#fff'; ctx.textAlign='center';
-  ctx.fillText(c.category||'其他', pad+catW/2, top+20+21);
+  ctx.fillText(ncat, pad+catW/2, top+20+21);
   ctx.textAlign='left';
   // 书册名（右侧）
   ctx.font=f(14); ctx.fillStyle='#a89b84';
@@ -9466,7 +9488,7 @@ function openStats(){
   if (cards.length===0){ $('#stats-body').innerHTML = '<div class="hint">还没有卡片，先写几个灵感吧</div>'; statsModal.classList.add('show'); return; }
   var byCat = {};
   CATS.forEach(function(x){ byCat[x.name]=0; });
-  cards.forEach(function(c){ var k=c.category||'其他'; byCat[k]=(byCat[k]||0)+1; });
+  cards.forEach(function(c){ var k=normCat(c); byCat[k]=(byCat[k]||0)+1; });
   var total = cards.length, C = 2*Math.PI*40, off = 0, segs = '';
   CATS.forEach(function(x){
     var n = byCat[x.name]||0; if (!n) return;
@@ -10767,7 +10789,7 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
     }
     el.innerHTML=list.map(function(c){
       return '<div class="trash-row" data-id="'+c.id+'">'
-        + '<span class="cat-dot shape-'+catShape(c.category||'其他')+'" style="background:'+catColor(c.category)+'"></span>'
+        + '<span class="cat-dot shape-'+catShape(normCat(c))+'" style="background:'+catColor(normCat(c))+'"></span>'
         + '<span class="t-title">'+esc(c.title||'（无标题灵感）')+'</span>'
         + '<span class="t-time">'+fmt(c._deletedAt||c.updatedAt||c.createdAt)+'</span>'
         + '<button type="button" class="icon-btn trash-restore" title="恢复">↩</button>'
@@ -10843,7 +10865,7 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
         +'<button type="button" class="tl-del" title="从时间线移除">✕</button></div>'
         +(c.title?'<div class="tl-title">'+esc(c.title)+'</div>':'<div class="tl-title">（无标题灵感）</div>')
         +'<div class="tl-body">'+esc(c.content||'')+'</div>'
-        +'<div class="tl-meta">'+esc(c.category||'其他')+(c.tags&&c.tags.length?' · #'+esc(c.tags.join(' #')):'')+'</div>'
+        +'<div class="tl-meta">'+esc(normCat(c))+(c.tags&&c.tags.length?' · #'+esc(c.tags.join(' #')):'')+'</div>'
         +'</div></div>';
     });
     html+='</div>';
@@ -11101,7 +11123,7 @@ function tlSortIds(ids, mode){
       return String(ca.title||'').localeCompare(String(cb.title||''),'zh');
     }
     if(mode==='cat'){
-      var ga=String(ca.category||'其他'), gb=String(cb.category||'其他');
+      var ga=normCat(ca), gb=normCat(cb);
       if(ga!==gb) return ga.localeCompare(gb,'zh');
       var dca=String(ca.date||'').trim(), dcb=String(cb.date||'').trim();
       if(!dca && dcb) return 1;
@@ -11347,7 +11369,7 @@ function moTLDateMap(d){
     var q=(poolQ||'').trim().toLowerCase();
     var list=[];
     cards.forEach(function(c){
-      if(poolCat && (c.category||'其他')!==poolCat) return;
+      if(poolCat && normCat(c)!==poolCat) return;
       if(q){
         var s=((c.title||'')+' '+(c.content||'')+' '+(c.category||'')).toLowerCase();
         if(s.indexOf(q)<0) return;
@@ -11363,7 +11385,7 @@ function moTLDateMap(d){
     });
     POOL.innerHTML = list.length ? list.map(function(x){
       var c=x.c, t=x.t;
-      var meta=esc(c.category||'其他')+(c.date?' · '+esc(String(c.date).slice(5)):'')+(c.timeline?' · '+esc(c.timeline):'');
+      var meta=esc(normCat(c))+(c.date?' · '+esc(String(c.date).slice(5)):'')+(c.timeline?' · '+esc(c.timeline):'');
       var badge = t ? '<span class="tlp-pool-track" style="border-color:'+moLaneColor(t)+';color:'+moLaneColor(t)+'">'+moTrackName(t)+'</span>' : '<span class="tlp-pool-track tlp-untracked">未排入</span>';
       return '<div class="tlp-pool-item'+(t?' tlp-assigned':'')+'" draggable="true" data-id="'+c.id+'" title="拖到右侧轨道，双击编辑">'
         +'<div class="tlp-pool-item-title">'+esc(c.title||'（无标题）')+'</div>'
@@ -11485,7 +11507,7 @@ function moTLDateMap(d){
     var qq = q.trim().toLowerCase();
     var list = cards.filter(function(c){
       if (fanCat === '⭐ 收藏') { if (!c.starred) return false; }
-      else if (fanCat && (c.category || '其他') !== fanCat) return false;
+      else if (fanCat && normCat(c) !== fanCat) return false;
       if (tlpTag && (c.tags || []).indexOf(tlpTag) < 0) return false;
       if (!showAll && inAnyTrack(c.id)) return false;
       if (qq){
@@ -11518,7 +11540,7 @@ function moTLDateMap(d){
       if (!showAll && inAnyTrack(c.id)) return;
       if (tlpTag && (c.tags || []).indexOf(tlpTag) < 0) return;
       if (c.starred) starN++;
-      var k = c.category || '其他'; cnt[k] = (cnt[k] || 0) + 1; total++;
+      var k = normCat(c); cnt[k] = (cnt[k] || 0) + 1; total++;
     });
     allCatNames().forEach(function(k){ if (!(k in cnt)) cnt[k] = 0; });
     var keys = Object.keys(cnt).sort(function(a,b){ return cnt[b] - cnt[a]; });
@@ -11631,7 +11653,7 @@ function moTLDateMap(d){
       var omitBtn = trk === 'omit'
         ? '<button type="button" class="fc-omit" data-restore="1" title="恢复到原轨道">↩ 恢复</button>'
         : '<button type="button" class="fc-omit" title="省略：移入「忽略」格（卡片仍在灵感区）">略</button>';
-      el.style.setProperty('--cat', tlpCatColor(c.category || '其他')); el.innerHTML = omitBtn + '<div class="fc-cat">' + esc(c.category || '其他') + (trk ? ' · ' + esc(moTrackName(trk)) : '') + '</div>'
+      el.style.setProperty('--cat', tlpCatColor(normCat(c))); el.innerHTML = omitBtn + '<div class="fc-cat">' + esc(normCat(c)) + (trk ? ' · ' + esc(moTrackName(trk)) : '') + '</div>'
         + '<div class="fc-title">' + esc(c.title || '（无标题）') + '</div>'
         + '<div class="fc-body">' + esc((c.content || '').slice(0, 160)) + '</div>'
         + '<div class="fc-date">' + (c.date ? '📅 ' + esc(String(c.date).slice(5)) : '📎 未标日期') + (c.timeline ? ' · ⏱ ' + esc(c.timeline) : '') + '</div>';
@@ -11656,8 +11678,8 @@ function moTLDateMap(d){
     tracks.forEach(function(t){
       (d.orders[t] || []).forEach(function(id){
         var c = findCard(id); if (!c) return;
-        var k = c.category || '其他'; catCnt[k] = (catCnt[k] || 0) + 1; catTotal++;
-        if (stripCat && c.category !== stripCat) return;
+        var k = normCat(c); catCnt[k] = (catCnt[k] || 0) + 1; catTotal++;
+        if (stripCat && k !== stripCat) return;
         rows.push({ id: id, trk: t });
       });
     });
@@ -11694,12 +11716,12 @@ function moTLDateMap(d){
       el.draggable = true;
       el.dataset.id = r.id;
       el.style.setProperty('--tc', moLaneColor(r.trk));
-      el.style.setProperty('--cat', tlpCatColor(c.category || '其他'));
+      el.style.setProperty('--cat', tlpCatColor(normCat(c)));
       var tagsHtml = (c.tags && c.tags.length)
         ? '<div class="sc-tags">' + c.tags.slice(0, 4).map(function(t){ return '<span class="sc-tag">#' + esc(t) + '</span>'; }).join('') + '</div>'
         : '';
       el.innerHTML = '<button type="button" class="sc-del" title="移出时间线">✕</button>'
-        + '<div class="sc-cat">' + esc(c.category || '其他') + '</div>'
+        + '<div class="sc-cat">' + esc(normCat(c)) + '</div>'
         + tagsHtml
         + '<div class="sc-trk">' + esc(moTrackName(r.trk)) + '</div>'
         + '<div class="sc-title">' + esc(c.title || '（无标题）') + '</div>'
@@ -11775,7 +11797,7 @@ function moTLDateMap(d){
     (act === 'all' ? MO_TRACKS : [{id: track}]).forEach(function(t){
       ((data().orders || {})[t.id] || []).forEach(function(x){
         var cc = findCard(x); if (!cc) return;
-        if (stripCat && (cc.category || '其他') !== stripCat) return;
+        if (stripCat && normCat(cc) !== stripCat) return;
         visIds.push(x); visTrk.push(t.id);
       });
     });
@@ -12867,13 +12889,17 @@ window.addEventListener('keydown', function(e){
       if(prev && prev.name && prev.name!==name) rename[prev.name]=name;
     });
 
+    /* 兜底分类不可删除：即便用户删了该行，保存时也补回 */
+    if(!next.some(function(n){ return n.name===FALLBACK_CAT; }))
+      next.push({name:FALLBACK_CAT, color:'#8a8578', shape:'circle'});
+
     if(Object.keys(rename).length){
       cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(rename[ck]){ c.category=rename[ck]; c.updatedAt=nowStamp(); } });
     }
-    var removed=old.filter(function(o){ return !next.some(function(n){ return n.name===o.name; }); }).map(function(o){ return o.name; });
+    var removed=old.filter(function(o){ return !next.some(function(n){ return n.name===o.name; }); }).map(function(o){ return o.name; }).filter(function(n){ return n!==FALLBACK_CAT; });
     if(removed.length){
       removed.forEach(addRemovedCat);
-      cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(removed.indexOf(ck)>=0){ c.category='其他'; c.updatedAt=nowStamp(); } });
+      cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(removed.indexOf(ck)>=0){ c.category=FALLBACK_CAT; c.updatedAt=nowStamp(); } });
     }
     next.forEach(function(n){ dropRemovedCat(n.name); });
     CATS=next;
@@ -12932,11 +12958,11 @@ window.addEventListener('keydown', function(e){
       if(bookOf(c)!==bk) continue;
       if(c.scope==='write') continue;
       if(!showIdeas && c.scope!=='rel' && !c.relIn && c.category!=='人物' && c.category!=='人物卡') continue;
-      if(catFilter!=='全部' && c.category!==catFilter) continue;
+      if(catFilter!=='全部' && normCat(c)!==catFilter) continue;
       cardsIn.push(c);
       var isP=false;
       try{ isP = (c.category==='人物' || c.category==='人物卡'); }catch(e){}
-      var nd={id:c.id, title:(chapLabel(c)?chapLabel(c)+' · ':'')+((c.title||'').trim()||(c.content||'').trim().slice(0,3)||'?'), cat:c.category||'其他', color:catColorOf(c.category),
+      var nd={id:c.id, title:(chapLabel(c)?chapLabel(c)+' · ':'')+((c.title||'').trim()||(c.content||'').trim().slice(0,3)||'?'), cat:normCat(c), color:catColorOf(normCat(c)),
         pinned:!!c.pinned, starred:!!c.starred, hasImg:!!(c.images&&c.images.length),
         tags:(c.tags||[]).slice(0,3), date:c.date||'', timeline:c.timeline||'',
         content:(c.content||'').slice(0,80),
@@ -14087,7 +14113,7 @@ window.addEventListener('keydown', function(e){
       });
     }
     var groups={}, order=[];
-    list.forEach(function(c){ var g=c.category||'其他'; if(groups[g]) groups[g].push(c); else { groups[g]=[c]; order.push(g); } });
+    list.forEach(function(c){ var g=normCat(c); if(groups[g]) groups[g].push(c); else { groups[g]=[c]; order.push(g); } });
     var pref=['人物卡','人物','情节卡','情节','伏笔卡','世界观','对话','场景','其他'];
     order.sort(function(a,b){ var ia=pref.indexOf(a), ib=pref.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib); });
     var html='';
@@ -14172,7 +14198,7 @@ window.addEventListener('keydown', function(e){
     if(nd) return nd;
     var isP=false; try{ isP=(c.category==='人物'||c.category==='人物卡'); }catch(e){}
     if(c.scope!=='rel' && !isP && !c.relIn){ c.relIn=1; c.updatedAt=nowStamp(); persist(); }
-    var nd2={id:c.id, title:((c.title||'').trim()||(c.content||'').trim().slice(0,3)||'?'), cat:c.category||'其他', color:relSideCatColor(c.category),
+    var nd2={id:c.id, title:((c.title||'').trim()||(c.content||'').trim().slice(0,3)||'?'), cat:normCat(c), color:relSideCatColor(normCat(c)),
       pinned:false, starred:!!c.starred, hasImg:false, tags:(c.tags||[]).slice(0,3), date:c.date||'', timeline:c.timeline||'',
       content:(c.content||'').slice(0,80), person:isP, x:0,y:0,vx:0,vy:0,
       r:(isP?34:26)-(c.scope==='rel'?0:8), isIdea:(c.scope!=='rel' && !isP)};
@@ -16107,6 +16133,15 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   })();
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];}); }
+  /* 分类归一化（写作台块自包含，与主块同口径）：空分类 / 已被删除的分类名 → 兜底「其他」。
+     主块 normCat 是闭包私有、跨脚本不可直接引用，故本块内置等价实现。 */
+  var WB_REM_CATS_KEY = 'novel-idea-cards-v1-cats-removed';
+  function wbRemovedCats(){ try{ var a=JSON.parse(localStorage.getItem(WB_REM_CATS_KEY)||'[]'); return Array.isArray(a)?a.map(function(x){return String(x).trim();}).filter(Boolean):[]; }catch(e){ return []; } }
+  function normCat(c){
+    var k=(c&&c.category!=null)?String(c.category).trim():'';
+    if(!k || wbRemovedCats().indexOf(k)>=0) return '其他';
+    return k;
+  }
   function wbToast(msg){
     var t=$('wb-toast'); if(!t){ t=document.createElement('div'); t.id='wb-toast'; t.style.cssText='position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:rgba(20,20,24,.9);color:#fff;padding:9px 18px;border-radius:10px;font-size:13px;z-index:1300;box-shadow:0 6px 22px rgba(0,0,0,.35);pointer-events:none;transition:opacity .25s'; document.body.appendChild(t); }
     t.textContent=msg; t.style.opacity='1';
@@ -16292,11 +16327,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         }).join('') : '<div class="wa-empty s">暂无人物 / 伏笔卡</div>')+'</div>';
       /* 素材库：本册全部灵感卡，按分类分组，点击插入引用 */
       var libIdeas=ideas.filter(function(cc){ 
-        var bk=''; try{ bk=curBookId(); }catch(e){}
         return !cc.scope || cc.scope==='idea' || cc.scope==='rel';
       });
       var libGroup={};
-      libIdeas.forEach(function(cc){ var k=cc.category||'其他'; (libGroup[k]=libGroup[k]||[]).push(cc); });
+      libIdeas.forEach(function(cc){ var k=normCat(cc); (libGroup[k]=libGroup[k]||[]).push(cc); });
       var libKeys=Object.keys(libGroup);
       h+='<div class="wa-side-sec"><div class="wa-side-h">📇 素材库 <em style="font-weight:400;font-size:11px;color:var(--muted)">'+libIdeas.length+' 条</em></div>'+
         (libKeys.length? libKeys.map(function(k){
@@ -16441,7 +16475,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       if(!cc) return '<span class="wa-ref" data-id="'+esc(id)+'">《'+esc(nm||'引用')+'》<span class="wa-ref-pop">（引用卡未找到）</span></span>';
       var cnm=cc.title||String(cc.content||'').slice(0,12)||'未命名';
       var ccbody=String(cc.content||'').slice(0,90);
-      return '<span class="wa-ref" data-id="'+esc(id)+'">《'+esc(cnm)+'》<span class="wa-ref-pop"><span class="wrp-cat" style="background:'+esc(wbCatColor(cc.category))+'">'+esc(cc.category||'其他')+'</span><div class="wrp-title">'+esc(cnm)+'</div><div class="wrp-body">'+esc(ccbody)+'</div></span></span>';
+      return '<span class="wa-ref" data-id="'+esc(id)+'">《'+esc(cnm)+'》<span class="wa-ref-pop"><span class="wrp-cat" style="background:'+esc(wbCatColor(normCat(cc)))+'">'+esc(normCat(cc))+'</span><div class="wrp-title">'+esc(cnm)+'</div><div class="wrp-body">'+esc(ccbody)+'</div></span></span>';
     });
     body.innerHTML='<div class="wa-pv-book">'+esc(b.name)+'</div>'+
       '<div class="wa-pv-title">'+esc(c.title||'未命名章节')+'</div>'+
@@ -17921,7 +17955,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       });
       ideas.forEach(function(cc){
         if(((cc.title||'')+' '+(cc.content||'')+' '+(cc.tags||[]).join(' ')).toLowerCase().indexOf(q)>-1){
-          opts.push({ title:cc.title||String(cc.content||'').slice(0,14)||'未命名', cat:cc.category||'其他', color:wbCatColor(cc.category), _cc:cc });
+          opts.push({ title:cc.title||String(cc.content||'').slice(0,14)||'未命名', cat:normCat(cc), color:wbCatColor(normCat(cc)), _cc:cc });
         }
       });
       opts=opts.slice(0,60);
@@ -17967,7 +18001,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     });
     if(!pool.length){ wbToast('没有可用的情节/大纲卡，先去灵感模式建一张'); return; }
     openPick('🎯 选择要转为章节的卡片（点击生成）', pool.map(function(cc){
-      return { title: cc.title||String(cc.content||'').slice(0,16)||'未命名', cat: cc.category||'其他', color: wbCatColor(cc.category) };
+      return { title: cc.title||String(cc.content||'').slice(0,16)||'未命名', cat: normCat(cc), color: wbCatColor(normCat(cc)) };
     }), function(i){
       var cc=pool[i];
       var v=(b.vols&&b.vols.length)? b.vols[0].id : '';
@@ -17984,7 +18018,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var ideas=window.__wbIdeas||[];
     if(!ideas.length){ wbToast('素材库是空的'); return; }
     var grp={};
-    ideas.forEach(function(cc){ var k=cc.category||'其他'; (grp[k]=grp[k]||[]).push(cc); });
+    ideas.forEach(function(cc){ var k=normCat(cc); (grp[k]=grp[k]||[]).push(cc); });
     var opts=[];
     Object.keys(grp).forEach(function(k){
       grp[k].forEach(function(cc){
