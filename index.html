@@ -4396,7 +4396,8 @@ var DEL_KEY = KEY + '-deleted';       // {id: deletedAt} 删除墓碑
 var LEGACY_KEY = KEY + '-legacy';     // 旧版纯本地数据迁移标记
 var REM_CATS_KEY = KEY + '-cats-removed';  // 用户明确删除、禁止反推复活的分类名
 var BOOTING = true;
-/* 系统兜底分类：空分类 / 已删除分类卡片的统一归处，永久保留，不可被删除或移出列表 */
+/* 「其他」作为普通分类对待：可删除、可改名，不再强制永久保留。
+   该常量仅复用为展示/导出时的空分类默认文案，不作为不可删的兜底表项。 */
 var FALLBACK_CAT = '其他';
 var CATS = [
   {name:'人物',  color:'#d9775f'},
@@ -4421,10 +4422,6 @@ try{
     if(!_have['伏笔卡'] && !isRemovedCat('伏笔卡')) _cc.push({name:'伏笔卡', color:'#b48ad9'});
     CATS = _cc;
   }
-  /* 兜底分类永久保留：从已删集合移除，并在分类表缺失时补回 */
-  dropRemovedCat(FALLBACK_CAT);
-  if(!CATS.some(function(x){ return x && x.name===FALLBACK_CAT; }))
-    CATS.push({name:FALLBACK_CAT, color:'#8a8578', shape:'circle'});
 }catch(e){}
 
 function catColor(n){
@@ -4440,16 +4437,16 @@ function removedCats(){ try{ var a=JSON.parse(localStorage.getItem(REM_CATS_KEY)
 function addRemovedCat(n){ n=String(n==null?'':n).trim(); if(!n) return; var a=removedCats(); if(a.indexOf(n)>=0) return; a.push(n); try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(a)); }catch(e){} }
 function dropRemovedCat(n){ n=String(n==null?'':n).trim(); if(!n) return; var a=removedCats().filter(function(x){return x!==n;}); try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(a)); }catch(e){} }
 function isRemovedCat(n){ n=String(n==null?'':n).trim(); return removedCats().indexOf(n)>=0; }
-/* 归一化卡片分类：空串或已被删除的分类名 → 兜底「其他」，保证徽章/筛选/统计口径一致 */
+/* 归一化卡片分类：空串保持空；已被删除的分类名归为一空（不再强制归入「其他」） */
 function normCat(c){
   var k = (c && c.category != null) ? String(c.category).trim() : '';
-  if (!k || isRemovedCat(k)) k = FALLBACK_CAT;
+  if (isRemovedCat(k)) k = '';
   return k;
 }
 function allCatNames(){
   var seen = {}, out = [];
   CATS.forEach(function(c){ if(c && c.name && !seen[c.name]){ seen[c.name] = 1; out.push(c.name); } });
-  cards.forEach(function(c){ var k = normCat(c); if(k && k!==FALLBACK_CAT && !seen[k]){ seen[k] = 1; out.push(k); } });
+  cards.forEach(function(c){ var k = normCat(c); if(k && !seen[k]){ seen[k] = 1; out.push(k); } });
   return out;
 }
 /* v155：卡片里已经出现、但分类配置表里没有的分类，自动补进 CATS。
@@ -4461,7 +4458,7 @@ function ensureCatsFromCards(){
   CATS.forEach(function(c){ if(c && c.name) have[c.name] = 1; });
   cards.forEach(function(c){
     var n = normCat(c);
-    if (have[n]) return;
+    if (!n || have[n]) return;
     have[n] = 1;
     CATS.push({name:n, color:CAT_PALETTE[CATS.length % CAT_PALETTE.length], shape:'circle'});
     changed = true;
@@ -4808,13 +4805,11 @@ function metaApply(snap, rowUpdated){
   try{
     if (Array.isArray(snap.removed)){
       var merged=removedCats();
-      snap.removed.forEach(function(n){ n=String(n==null?'':n).trim(); if(n && n!==FALLBACK_CAT && merged.indexOf(n)<0) merged.push(n); });
+      snap.removed.forEach(function(n){ n=String(n==null?'':n).trim(); if(n && merged.indexOf(n)<0) merged.push(n); });
       try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(merged)); }catch(e){}
     }
     if (Array.isArray(snap.cats) && snap.cats.length){
       CATS = snap.cats.filter(function(c){ return c && c.name && !isRemovedCat(c.name); });
-      if(!CATS.some(function(x){ return x && x.name===FALLBACK_CAT; }))
-        CATS.push({name:FALLBACK_CAT, color:'#8a8578', shape:'circle'});
       try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(CATS)); }catch(e){}
       if (typeof buildCatPicker==='function') buildCatPicker();
     }
@@ -5861,8 +5856,7 @@ function cardHtml(c,i){
     + personaHead
     + fsStrip
     + '<div class="card-top">'
-    +   '<span class="cat-dot shape-'+catShape(nc)+'" style="background:'+color+'"></span>'
-    +   '<span class="cat-flag">'+esc(nc)+'</span>'
+    +   (nc ? '<span class="cat-dot shape-'+catShape(nc)+'" style="background:'+color+'"></span><span class="cat-flag">'+esc(nc)+'</span>' : '')
     +   coverBadge
     +   (c.pinned?'<span class="pin-flag">★ 已置顶</span>':'')
     +   '<span class="card-actions">'
@@ -7246,7 +7240,7 @@ $('#file-import').addEventListener('change', function(){
           id: x.id || uid(),
           title: String(x.title||''),
           content: String(x.content||''),
-          category: String(x.category||'其他'),
+          category: String(x.category==null?'':x.category).trim(),
           tags: Array.isArray(x.tags)?x.tags.map(String):[],
           images: src.filter(function(s){ return typeof s==='string' && s; }).slice(0,MAX_IMGS),
           pinned: !!x.pinned,
@@ -11653,7 +11647,9 @@ function moTLDateMap(d){
       var omitBtn = trk === 'omit'
         ? '<button type="button" class="fc-omit" data-restore="1" title="恢复到原轨道">↩ 恢复</button>'
         : '<button type="button" class="fc-omit" title="省略：移入「忽略」格（卡片仍在灵感区）">略</button>';
-      el.style.setProperty('--cat', tlpCatColor(normCat(c))); el.innerHTML = omitBtn + '<div class="fc-cat">' + esc(normCat(c)) + (trk ? ' · ' + esc(moTrackName(trk)) : '') + '</div>'
+      var nc1 = normCat(c);
+      var catParts = []; if(nc1) catParts.push(esc(nc1)); if(trk) catParts.push(esc(moTrackName(trk)));
+      el.style.setProperty('--cat', tlpCatColor(nc1)); el.innerHTML = omitBtn + (catParts.length ? '<div class="fc-cat">' + catParts.join(' · ') + '</div>' : '')
         + '<div class="fc-title">' + esc(c.title || '（无标题）') + '</div>'
         + '<div class="fc-body">' + esc((c.content || '').slice(0, 160)) + '</div>'
         + '<div class="fc-date">' + (c.date ? '📅 ' + esc(String(c.date).slice(5)) : '📎 未标日期') + (c.timeline ? ' · ⏱ ' + esc(c.timeline) : '') + '</div>';
@@ -11716,12 +11712,13 @@ function moTLDateMap(d){
       el.draggable = true;
       el.dataset.id = r.id;
       el.style.setProperty('--tc', moLaneColor(r.trk));
-      el.style.setProperty('--cat', tlpCatColor(normCat(c)));
+      var nc2 = normCat(c);
+      el.style.setProperty('--cat', tlpCatColor(nc2));
       var tagsHtml = (c.tags && c.tags.length)
         ? '<div class="sc-tags">' + c.tags.slice(0, 4).map(function(t){ return '<span class="sc-tag">#' + esc(t) + '</span>'; }).join('') + '</div>'
         : '';
       el.innerHTML = '<button type="button" class="sc-del" title="移出时间线">✕</button>'
-        + '<div class="sc-cat">' + esc(normCat(c)) + '</div>'
+        + (nc2 ? '<div class="sc-cat">' + esc(nc2) + '</div>' : '')
         + tagsHtml
         + '<div class="sc-trk">' + esc(moTrackName(r.trk)) + '</div>'
         + '<div class="sc-title">' + esc(c.title || '（无标题）') + '</div>'
@@ -12161,7 +12158,7 @@ function moTLDateMap(d){
     var trk = trackOf(c.id);
     var meta = [];
     if (trk) meta.push(moTrackName(trk));
-    meta.push(c.category || '其他');
+    if (c.category) meta.push(String(c.category).trim());
     if (c.date) meta.push('📅 ' + c.date);
     if (c.timeline) meta.push('⏱ ' + c.timeline);
     var tags = (c.tags && c.tags.length) ? '#' + c.tags.join('　#') : '';
@@ -12889,17 +12886,13 @@ window.addEventListener('keydown', function(e){
       if(prev && prev.name && prev.name!==name) rename[prev.name]=name;
     });
 
-    /* 兜底分类不可删除：即便用户删了该行，保存时也补回 */
-    if(!next.some(function(n){ return n.name===FALLBACK_CAT; }))
-      next.push({name:FALLBACK_CAT, color:'#8a8578', shape:'circle'});
-
     if(Object.keys(rename).length){
       cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(rename[ck]){ c.category=rename[ck]; c.updatedAt=nowStamp(); } });
     }
-    var removed=old.filter(function(o){ return !next.some(function(n){ return n.name===o.name; }); }).map(function(o){ return o.name; }).filter(function(n){ return n!==FALLBACK_CAT; });
+    var removed=old.filter(function(o){ return !next.some(function(n){ return n.name===o.name; }); }).map(function(o){ return o.name; });
     if(removed.length){
       removed.forEach(addRemovedCat);
-      cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(removed.indexOf(ck)>=0){ c.category=FALLBACK_CAT; c.updatedAt=nowStamp(); } });
+      cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(removed.indexOf(ck)>=0){ c.category=''; c.updatedAt=nowStamp(); } });
     }
     next.forEach(function(n){ dropRemovedCat(n.name); });
     CATS=next;
@@ -13665,7 +13658,7 @@ window.addEventListener('keydown', function(e){
       if(window.__relContinueDrop){ window.__relContinueDrop(id, e.clientX, e.clientY); }
       else {
         var bk=relBook||curBookId();
-        var nc={id:uid(), title:c.title||'', content:c.content||'', category:c.category||'其他', timeline:c.timeline||'', date:c.date||'', tags:(c.tags||[]).slice(), images:(c.images||[]).slice(), pinned:false, book:bk, createdAt:nowStamp(), updatedAt:0, scope:'rel'};
+        var nc={id:uid(), title:c.title||'', content:c.content||'', category:(c.category==null?'':String(c.category).trim()), timeline:c.timeline||'', date:c.date||'', tags:(c.tags||[]).slice(), images:(c.images||[]).slice(), pinned:false, book:bk, createdAt:nowStamp(), updatedAt:0, scope:'rel'};
         cards.push(nc); persist();
         build();
         if(modeSel.value==='time') layoutTime(); else layoutNet();
@@ -13759,7 +13752,7 @@ window.addEventListener('keydown', function(e){
     var c=null; for(var i=0;i<cards.length;i++){ if(cards[i].id===cardId){ c=cards[i]; break; } }
     if(!c) return;
     var bk=relBook||curBookId();
-    var nc={id:uid(), title:c.title||'', content:c.content||'', category:c.category||'其他', timeline:c.timeline||'', date:c.date||'', tags:(c.tags||[]).slice(), images:(c.images||[]).slice(), pinned:false, book:bk, createdAt:nowStamp(), updatedAt:0, scope:'rel'};
+    var nc={id:uid(), title:c.title||'', content:c.content||'', category:(c.category==null?'':String(c.category).trim()), timeline:c.timeline||'', date:c.date||'', tags:(c.tags||[]).slice(), images:(c.images||[]).slice(), pinned:false, book:bk, createdAt:nowStamp(), updatedAt:0, scope:'rel'};
     cards.push(nc); persist();
     build();
     var nd=null; for(var j=0;j<nodes.length;j++){ if(nodes[j].id===nc.id){ nd=nodes[j]; break; } }
@@ -14671,7 +14664,7 @@ window.addEventListener('keydown', function(e){
       if (!groupsOn || !nodes.length) return;
       var groups = {};
       nodes.forEach(function(n){
-        var k = n.cat || '其他';
+        var k = n.cat || '';
         (groups[k] = groups[k] || []).push(n);
       });
       ctx.save();
@@ -14679,7 +14672,7 @@ window.addEventListener('keydown', function(e){
       ctx.scale(cam.scale, cam.scale);
       Object.keys(groups).forEach(function(k){
         var arr = groups[k];
-        if (arr.length < 2) return;
+        if (!k || arr.length < 2) return;
         var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
         arr.forEach(function(n){
           minX = Math.min(minX, n.x - n.r - 14); maxX = Math.max(maxX, n.x + n.r + 14);
@@ -16133,13 +16126,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   })();
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];}); }
-  /* 分类归一化（写作台块自包含，与主块同口径）：空分类 / 已被删除的分类名 → 兜底「其他」。
+  /* 分类归一化（写作台块自包含，与主块同口径）：空分类保持空；已被删除的分类名归为空。
      主块 normCat 是闭包私有、跨脚本不可直接引用，故本块内置等价实现。 */
   var WB_REM_CATS_KEY = 'novel-idea-cards-v1-cats-removed';
   function wbRemovedCats(){ try{ var a=JSON.parse(localStorage.getItem(WB_REM_CATS_KEY)||'[]'); return Array.isArray(a)?a.map(function(x){return String(x).trim();}).filter(Boolean):[]; }catch(e){ return []; } }
   function normCat(c){
     var k=(c&&c.category!=null)?String(c.category).trim():'';
-    if(!k || wbRemovedCats().indexOf(k)>=0) return '其他';
+    if(wbRemovedCats().indexOf(k)>=0) return '';
     return k;
   }
   function wbToast(msg){
