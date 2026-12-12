@@ -4366,6 +4366,7 @@ var CFG_KEY = KEY + '-sync';          // {server, token, cursor}
 var DIRTY_KEY = KEY + '-dirty';       // {id: 1} 待推送
 var DEL_KEY = KEY + '-deleted';       // {id: deletedAt} 删除墓碑
 var LEGACY_KEY = KEY + '-legacy';     // 旧版纯本地数据迁移标记
+var REM_CATS_KEY = KEY + '-cats-removed';  // 用户明确删除、禁止反推复活的分类名
 var BOOTING = true;                   // 本地镜像加载完成前不渲染
 var CATS = [
   {name:'人物',  color:'#d9775f'},
@@ -4381,8 +4382,8 @@ try{
   var _cc = JSON.parse(localStorage.getItem(KEY+'-cats-custom')||'null');
   if(Array.isArray(_cc) && _cc.length) {
     var _have = {}; _cc.forEach(function(x){ _have[x.name]=1; });
-    if(!_have['人物卡']) _cc.push({name:'人物卡', color:'#e06a8a'});
-    if(!_have['伏笔卡']) _cc.push({name:'伏笔卡', color:'#b48ad9'});
+    if(!_have['人物卡'] && !isRemovedCat('人物卡')) _cc.push({name:'人物卡', color:'#e06a8a'});
+    if(!_have['伏笔卡'] && !isRemovedCat('伏笔卡')) _cc.push({name:'伏笔卡', color:'#b48ad9'});
     CATS = _cc;
   }
 }catch(e){}
@@ -4395,10 +4396,15 @@ function catShape(n){
   for (var i=0;i<CATS.length;i++) if (CATS[i].name===n) return CATS[i].shape||'circle';
   return 'circle';
 }
+/* 用户明确删除过的分类：禁止从卡片残留/云端旧表反推复活 */
+function removedCats(){ try{ var a=JSON.parse(localStorage.getItem(REM_CATS_KEY)||'[]'); return Array.isArray(a)?a.map(function(x){return String(x).trim();}).filter(Boolean):[]; }catch(e){ return []; } }
+function addRemovedCat(n){ n=String(n==null?'':n).trim(); if(!n) return; var a=removedCats(); if(a.indexOf(n)>=0) return; a.push(n); try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(a)); }catch(e){} }
+function dropRemovedCat(n){ n=String(n==null?'':n).trim(); if(!n) return; var a=removedCats().filter(function(x){return x!==n;}); try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(a)); }catch(e){} }
+function isRemovedCat(n){ n=String(n==null?'':n).trim(); return removedCats().indexOf(n)>=0; }
 function allCatNames(){
   var seen = {}, out = [];
   CATS.forEach(function(c){ if(c && c.name && !seen[c.name]){ seen[c.name] = 1; out.push(c.name); } });
-  cards.forEach(function(c){ var k = c.category || '其他'; if(k && !seen[k]){ seen[k] = 1; out.push(k); } });
+  cards.forEach(function(c){ var k = (c.category==null||c.category==='') ? '其他' : String(c.category).trim(); if(k && !seen[k] && !isRemovedCat(k)){ seen[k] = 1; out.push(k); } });
   return out;
 }
 /* v155：卡片里已经出现、但分类配置表里没有的分类，自动补进 CATS。
@@ -4411,7 +4417,7 @@ function ensureCatsFromCards(){
   cards.forEach(function(c){
     var n = c && c.category != null ? String(c.category).trim() : '';
     if (!n) n = '其他';
-    if (have[n]) return;
+    if (have[n] || isRemovedCat(n)) return;
     have[n] = 1;
     CATS.push({name:n, color:CAT_PALETTE[CATS.length % CAT_PALETTE.length], shape:'circle'});
     changed = true;
@@ -4756,7 +4762,7 @@ function metaApply(snap, rowUpdated){
   META_APPLYING = true;
   try{
     if (Array.isArray(snap.cats) && snap.cats.length){
-      CATS = snap.cats.slice();
+      CATS = snap.cats.filter(function(c){ return c && c.name && !isRemovedCat(c.name); });
       try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(CATS)); }catch(e){}
       if (typeof buildCatPicker==='function') buildCatPicker();
     }
@@ -12828,12 +12834,14 @@ window.addEventListener('keydown', function(e){
     });
 
     if(Object.keys(rename).length){
-      cards.forEach(function(c){ if(c.category && rename[c.category]){ c.category=rename[c.category]; c.updatedAt=nowStamp(); } });
+      cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(rename[ck]){ c.category=rename[ck]; c.updatedAt=nowStamp(); } });
     }
     var removed=old.filter(function(o){ return !next.some(function(n){ return n.name===o.name; }); }).map(function(o){ return o.name; });
     if(removed.length){
-      cards.forEach(function(c){ if(c.category && removed.indexOf(c.category)>=0){ c.category='其他'; c.updatedAt=nowStamp(); } });
+      removed.forEach(addRemovedCat);
+      cards.forEach(function(c){ var ck=c.category==null?'':String(c.category).trim(); if(removed.indexOf(ck)>=0){ c.category='其他'; c.updatedAt=nowStamp(); } });
     }
+    next.forEach(function(n){ dropRemovedCat(n.name); });
     CATS=next;
     try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(CATS)); }catch(e){}
     markMetaDirty();
