@@ -4735,6 +4735,7 @@ var META_APPLYING=false;
 function markMetaDirty(){ if (META_APPLYING) return; try{ setMetaDirty(true); setMetaBase(metaSnap(), Date.now()); }catch(e){} }
 function metaSnap(){
   var s={ cats: CATS.slice(),
+    removed: removedCats(),
     theme: (function(){ try{ return localStorage.getItem(THEME_KEY)||''; }catch(e){ return ''; } })(),
     dock: dockOrder(),
     books: loadBooks(),
@@ -4761,6 +4762,11 @@ function diffMeta(){
 function metaApply(snap, rowUpdated){
   META_APPLYING = true;
   try{
+    if (Array.isArray(snap.removed)){
+      var merged=removedCats();
+      snap.removed.forEach(function(n){ n=String(n==null?'':n).trim(); if(n && merged.indexOf(n)<0) merged.push(n); });
+      try{ localStorage.setItem(REM_CATS_KEY, JSON.stringify(merged)); }catch(e){}
+    }
     if (Array.isArray(snap.cats) && snap.cats.length){
       CATS = snap.cats.filter(function(c){ return c && c.name && !isRemovedCat(c.name); });
       try{ localStorage.setItem(KEY+'-cats-custom', JSON.stringify(CATS)); }catch(e){}
