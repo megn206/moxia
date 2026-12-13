@@ -4449,6 +4449,21 @@ function allCatNames(){
   cards.forEach(function(c){ var k = normCat(c); if(k && !seen[k]){ seen[k] = 1; out.push(k); } });
   return out;
 }
+/* 存量卡片分类规范化：挂在已删除分类名下的旧卡，分类清空，避免被筛选条/选择器反推复活；
+   改动时刷新 updatedAt，交由 diffDirty/persist 标脏回推云端清理。返回是否有改动。 */
+function normalizeCardCats(){
+  var changed = false;
+  if (typeof cards === 'undefined' || !Array.isArray(cards)) return false;
+  cards.forEach(function(c){
+    var k = (c && c.category != null) ? String(c.category).trim() : '';
+    if (k && isRemovedCat(k)){
+      c.category = '';
+      c.updatedAt = nowStamp();
+      changed = true;
+    }
+  });
+  return changed;
+}
 /* v155：卡片里已经出现、但分类配置表里没有的分类，自动补进 CATS。
    这样编辑器分类选择、名目设置、筛选条三处用的是同一份分类表。 */
 var CAT_PALETTE = ['#d9775f','#5f8d6e','#7d6b9e','#c39a2a','#4a7fa5','#8a8578','#e06a8a','#3aa6a0','#b85450','#5a6b8c'];
@@ -4929,22 +4944,29 @@ function cloudMergeRows(rows, offsetMs){
       }
       if (row.id && String(row.id).indexOf('__backup__')===0) continue;   // 云端备份快照行：跳过，不当作卡片
       if (d[row.id]===1){   // 本地待推：先试字段级合并（各字段各取较新的一份），合不了再走冲突备份
-        if (Number(row.deleted)!==1){
-          var lc2 = map[row.id];
-          if (lc2 && ((Number(row.updated)+offsetMs) > (Number(lc2.updatedAt)||0))){
-            try{
-              var rcard = JSON.parse(IdeaCrypto.decStr(row.data, c.token));
-              if (rcard && rcard.id===row.id){
-                var mrg = mergeFields(lc2, rcard);
-                if (mrg){
-                  map[row.id] = mrg;          /* 保留待推状态：下一轮把合并结果推回云端 */
-                  dataGot++; updGot++; conflicts++;
-                } else {
-                  conflictBackup(row.id, lc2, rcard); conflicts++;
-                }
+        if (Number(row.deleted)===1){ delete d[row.id]; continue; }
+        var lc2 = map[row.id];
+        if (!lc2){
+          /* 本地已无此卡却残留待推标记：按云端版本取回并清掉脏标记，否则这张云端卡会被一直跳过、永远拉不下来 */
+          try{
+            var rcard0 = JSON.parse(IdeaCrypto.decStr(row.data, c.token));
+            if (rcard0 && rcard0.id===row.id){ map[row.id] = rcard0; dataGot++; addGot++; delete d[row.id]; }
+          }catch(e){ dataFails++; }
+          continue;
+        }
+        if ((Number(row.updated)+offsetMs) > (Number(lc2.updatedAt)||0)){
+          try{
+            var rcard = JSON.parse(IdeaCrypto.decStr(row.data, c.token));
+            if (rcard && rcard.id===row.id){
+              var mrg = mergeFields(lc2, rcard);
+              if (mrg){
+                map[row.id] = mrg;          /* 保留待推状态：下一轮把合并结果推回云端 */
+                dataGot++; updGot++; conflicts++;
+              } else {
+                conflictBackup(row.id, lc2, rcard); conflicts++;
               }
-            }catch(e){}
-          }
+            }
+          }catch(e){}
         }
         continue;
       }
@@ -4963,7 +4985,9 @@ function cloudMergeRows(rows, offsetMs){
     if (i < list.length) return new Promise(function(resolve){ setTimeout(resolve, 0); }).then(nextBatch);
     cards = Object.keys(map).map(function(k){ return map[k]; });
     if (typeof cardIndexDirty==='function') cardIndexDirty();
+    if (normalizeCardCats()){ if (typeof diffDirty==='function') diffDirty(); }
     ensureCatsFromCards();
+    jset(DIRTY_KEY, d);   // 回写清理后的待推表（取回的残留卡已摘除脏标记）
     var c2 = cfg(); if (c2){ c2.cursor = Math.max(Number(c2.cursor)||0, mx); setCfg(c2); }
     return { add: addGot, upd: updGot, del: delGot, fails: dataFails, got: dataGot, conflicts: conflicts };
   }
@@ -5184,11 +5208,11 @@ function cloudPull(){
   var base = srvUrl()+'/rest/v1/idea_cards?select=id,data,updated,deleted&room=eq.'+encodeURIComponent(c.room)+'&order=updated.asc&limit=500';
   var stat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var offsetMs = 0;
-  var firstPage = true;
+  var off = 0;   // 累积偏移：Supabase 分页必须带 offset，否则每页重复返回前 500 行导致漏拉
   function page(){
     var cur = Number(cfg().cursor)||0;
-    var url = (full && firstPage) ? base : (cur>0 ? base+'&updated=gt.'+cur : base);
-    firstPage = false;
+    var url = base+'&offset='+off;
+    if (!full && cur>0) url += '&updated=gt.'+cur;   // 仅增量模式按游标过滤；全量对账靠 offset 翻页拉全
     return fetchT(url, { headers: head() }, 25000).then(function(r){
       if (r.status===401||r.status===403) throw new Error('auth');
       if (!r.ok) throw new Error('http '+r.status);
@@ -5199,11 +5223,10 @@ function cloudPull(){
       }catch(e){}
       return r.json();
     }).then(function(rows){
-      var before = Number(cfg().cursor)||0;
       return Promise.resolve(cloudMergeRows(rows, offsetMs)).then(function(s){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
-      var after = Number(cfg().cursor)||0;
-      if ((rows||[]).length>=500 && after>before) return page();
+      off += (rows||[]).length;
+      if ((rows||[]).length>=500) return page();
       if (stat.fails>0 && stat.got===0) throw new Error('auth');
       var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); }
       return stat;
@@ -7717,6 +7740,7 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
 }).then(function(snap){
   if (snap && typeof snap === 'object') snapshot = snap;
   BOOTING = false;
+  if (normalizeCardCats()){ saveMirror(); if (typeof diffDirty==='function') diffDirty(); }
   ensureCatsFromCards();
   if (typeof buildCatPicker==='function') buildCatPicker();
   render(); checkBackupHint();
