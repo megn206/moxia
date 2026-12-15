@@ -5282,7 +5282,15 @@ function cloudPull(){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
       off += (rows||[]).length;
       if ((rows||[]).length>=500) return page();
-      if (stat.fails>0 && stat.got===0) throw new Error('auth');
+      if (stat.fails>0 && stat.got===0){
+        // 全量解密失败：这是本机口令与云端不一致（或口令没保存进去），不是密钥/鉴权问题。
+        // 附带诊断：解密失败条数、本地口令长度与前两位，便于在同步记录里判断是口令没存上还是填错。
+        var _dc = cfg() || {};
+        var _tok = String(_dc.token || '');
+        var _diag = 'decFail=' + stat.fails + ',tokenLen=' + _tok.length + (_tok ? ',head=' + _tok.slice(0, 2) : ',head=');
+        var _ce = new Error('crypto|' + _diag);
+        throw _ce;
+      }
       var c3 = cfg();
       if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
       else if (c3 && boundaryFull){ c3.lastFull = 0; setCfg(c3); }   // 下一轮走全量，兜底补齐边界
@@ -5428,6 +5436,7 @@ var syncFailCount = 0, lastErrType = '';               // 失败计数（指数�
 function classifySyncErr(e, isCb){
   var msg = (e && e.message) || '';
   if (msg === 'auth') return 'auth';
+  if (msg.indexOf('crypto|') === 0) return 'crypto';
   if (msg.indexOf('数据不是本工具加密') === 0 || msg.indexOf('口令不一致') >= 0) return 'crypto';
   if (msg === 'timeout' || /timeout|aborted/i.test(msg)) return 'network';
   if (/Failed to fetch|NetworkError|load failed|CORS|network error/i.test(msg)) return 'network';
@@ -5437,7 +5446,10 @@ function syncErrText(type, e, isCb){
   var msg = (e && e.message) || '';
   switch (type){
     case 'auth': return '云端密钥或同步口令不对，点右上角「同步」检查';
-    case 'crypto': return '云端数据与本机口令不一致，请核对同步口令';
+    case 'crypto': {
+      var _cd = msg.indexOf('crypto|') === 0 ? msg.slice(7) : '';
+      return '本机同步口令与云端不一致，或口令未保存成功：请两端填同一口令' + (_cd ? '（诊断：' + _cd + '）' : '');
+    }
     case 'network': return '连不上云端或网络超时，稍后自动重试';
     default: return isCb ? (cbErrMsg(e) || '云端返回异常') : ('云端返回异常：' + msg);
   }
@@ -5566,7 +5578,8 @@ function runSync(auto){
     syncFailCount++;
     var back = Math.min(15000 * Math.pow(2, Math.min(syncFailCount-1, 3)), 120000);   // 指数退避：15s→30s→60s→120s 封顶
     setMode('err');
-    logSync({ t: Date.now(), ok:false, err: lastErr, type: lastErrType, n: syncFailCount });
+    var _diag = ''; try{ _diag = String((e && e.message) || '').indexOf('crypto|') === 0 ? e.message.slice(7) : ''; }catch(_){}
+    logSync({ t: Date.now(), ok:false, err: lastErr, type: lastErrType, n: syncFailCount, diag: _diag });
     if (!auto) showToast(lastErr, false);   // 自动同步失败静默，只亮状态灯；手动操作才弹提示，避免反复打扰
     scheduleSync(back);
   }).then(function(){ clearTimeout(watchdog); syncing = false; });
@@ -17232,6 +17245,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       var _sel=getSelection(); _sel.removeAllRanges(); _sel.addRange(_rg);
     }catch(e){}
     if(window.__waSpeedReset) window.__waSpeedReset();
+    setTimeout(scheduleCenter, 30);
     wbSave();
     renderChapMeta(b,c);
     var card = treeEl.querySelector('.wa-chap-card[data-chap="'+c.id+'"]');
@@ -17529,6 +17543,39 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     more.textContent = n>0 ? '（选中 '+n.toLocaleString('zh-CN')+' 字）' : '';
     more.style.color = n>0 ? 'var(--accent)' : '';
   }
+  /* 光标/选区居中：写作时把当前位置保持在写作区垂直中心，便于在中间编辑 */
+  var _centerTimer=null;
+  function centerCaret(){
+    if(!chapBody || _composing) return;
+    if(chapBody.scrollHeight <= chapBody.clientHeight) return;  /* 内容不足一屏：无需居中 */
+    var sel=window.getSelection();
+    if(!sel || !sel.rangeCount) return;
+    var r=sel.getRangeAt(0);
+    if(!chapBody.contains(r.commonAncestorContainer)) return;
+    var rect=null;
+    try{
+      var cr=r.getClientRects();
+      if(cr && cr.length) rect=cr[0];
+      if(!rect || (rect.height===0 && rect.width===0)) rect=r.getBoundingClientRect();
+    }catch(e){ rect=null; }
+    if(!rect || (rect.height===0 && rect.width===0)){
+      var node=sel.anchorNode;
+      var el=node && node.nodeType===1 ? node : (node && node.parentElement);
+      if(el) rect=el.getBoundingClientRect();
+    }
+    if(!rect) return;
+    var bodyRect=chapBody.getBoundingClientRect();
+    if(!bodyRect || bodyRect.height<=0) return;
+    var caretY=rect.top+rect.height/2;
+    var center=bodyRect.top+chapBody.clientHeight/2;
+    var delta=caretY-center;
+    var band=Math.max(16, chapBody.clientHeight*0.08);  /* 中心带内不滚动，避免来回抖动 */
+    if(Math.abs(delta)>band){ chapBody.scrollTop+=delta; }
+  }
+  function scheduleCenter(){
+    if(_centerTimer) clearTimeout(_centerTimer);
+    _centerTimer=setTimeout(centerCaret, 120);
+  }
   function speedRender(){
     var cardEl=$('wa-speed-card'), numEl=$('wa-speed-num'), subEl=$('wa-speed-sub'), moreEl=$('wa-speed-more'), barsEl=$('wa-speed-bars');
     if(!numEl || !chapBody) return;
@@ -17617,14 +17664,19 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if(chapBody){
     chapBody.addEventListener('input', speedSample);
     chapBody.addEventListener('keyup', speedSample);
-    chapBody.addEventListener('paste', function(){ setTimeout(speedSample, 60); });
+    chapBody.addEventListener('click', scheduleCenter);
+    chapBody.addEventListener('keyup', scheduleCenter);
+    chapBody.addEventListener('input', scheduleCenter);
+    chapBody.addEventListener('focus', scheduleCenter);
+    chapBody.addEventListener('paste', function(){ setTimeout(speedSample, 60); setTimeout(scheduleCenter, 60); });
     /* 中文输入法：拼写期间 input 事件把拼音也写进 DOM，会造成"打字飞快"的假象 → 拼写结束才对账一次 */
     chapBody.addEventListener('compositionstart', function(){ _composing = true; });
-    chapBody.addEventListener('compositionend', function(){ _composing = false; setTimeout(function(){ speedSample(); }, 30); });
+    chapBody.addEventListener('compositionend', function(){ _composing = false; setTimeout(function(){ speedSample(); scheduleCenter(); }, 30); });
   }
   document.addEventListener('selectionchange', function(){
     if(_selWcTimer) clearTimeout(_selWcTimer);
     _selWcTimer=setTimeout(selWcRefresh, 180);
+    scheduleCenter();
   });
   setInterval(speedRender, 3000);
   window.__waSpeedDebug=function(){ return {samples:speedSamples.length, sesInput:sesInput, pasteAcc:pasteAcc, pasteTotal:pasteTotal, composing:_composing}; };
