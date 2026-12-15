@@ -4892,7 +4892,7 @@ function cloudMergeRows(rows, offsetMs, full){
   var i = 0, list = rows||[];
   // 分批解密，每 8 张让出一次主线程，避免卡片多时页面卡死
   function nextBatch(){
-    var end = Math.min(i + 8, list.length);
+    var end = Math.min(i + 12, list.length);
     for (; i < end; i++){
       var row = list[i];
       mx = Math.max(mx, Number(row.updated)||0);
@@ -4971,6 +4971,8 @@ function cloudMergeRows(rows, offsetMs, full){
         continue;
       }
       if (Number(row.deleted)===1){ if (map[row.id]){ delete map[row.id]; delGot++; } continue; }
+      var ex0 = map[row.id];
+      if (ex0 && (Number(ex0.updatedAt)||0) >= ((Number(row.updated)||0)+offsetMs)) continue;   // 本地不旧：跳过解密，省主线程
       try {
         var card = JSON.parse(IdeaCrypto.decStr(row.data, c.token));
         if (card && card.id===row.id){
@@ -5113,6 +5115,7 @@ function cbPull(){
   var stat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var full = !c.lastFull || (Date.now() - Number(c.lastFull) > 300000);   // 每 5 分钟全量对账一次
   var cloudIds = {};   // 全量模式累积云端全集，拉完后据此补标本地独有卡
+  var boundaryFull = false;   // 增量满页：边界可能仍有漏，下一轮强制全量对账
   return cbInit().then(function(){
     var _ = cbDB.command, coll = cbDB.collection('idea_cards');
     var limit = 500;
@@ -5129,6 +5132,7 @@ function cbPull(){
         q = q.limit(limit);
         return cbTimeout(q.get(), 20000, 'pull').then(function(res){
           var rows = (res && res.data) ? res.data : [];
+          if (!full && rows.length >= limit) boundaryFull = true;
           rows.forEach(function(doc){ cloudIds[doc._id]=1; });
           return cloudMergeRows(rows.map(function(doc){
             return { id: doc._id, data: doc.data==null ? null : String(doc.data), updated: doc.updated, deleted: doc.deleted };
@@ -5137,7 +5141,9 @@ function cbPull(){
             try { setMode('sync', '同步中 · 已拉 ' + stat.got); } catch(e0) {}
             if (rows.length >= limit) return page(offset + rows.length);
             if (stat.fails>0 && stat.got===0) throw new Error(cbErrMsg('auth'));
-            var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
+            var c3 = cfg();
+            if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
+            else if (c3 && boundaryFull){ c3.lastFull = 0; setCfg(c3); }
             return stat;
           });
         }, function(e){ throw new Error(cbErrMsg(e)); });
@@ -5216,11 +5222,12 @@ function cloudPull(){
   needCrypto();
   var c = cfg();
   var full = !c.lastFull || (Date.now() - Number(c.lastFull) > 300000);   // 每 5 分钟全量对账一次
-  var base = srvUrl()+'/rest/v1/idea_cards?select=id,data,updated,deleted&room=eq.'+encodeURIComponent(c.room)+'&order=updated.asc&limit=500';
+  var base = srvUrl()+'/rest/v1/idea_cards?select=id,data,updated,deleted&room=eq.'+encodeURIComponent(c.room)+'&order=updated.asc,id.asc&limit=500';
   var stat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var offsetMs = 0;
   var off = 0;   // 累积偏移：Supabase 分页必须带 offset，否则每页重复返回前 500 行导致漏拉
   var cloudIds = {};   // 全量模式累积云端全集，拉完后据此补标本地独有卡
+  var boundaryFull = false;   // 增量满页：边界可能仍有漏，下一轮强制全量对账
   function page(){
     var cur = Number(cfg().cursor)||0;
     var url = base+'&offset='+off;
@@ -5236,12 +5243,15 @@ function cloudPull(){
       return r.json();
     }).then(function(rows){
       (rows||[]).forEach(function(x){ cloudIds[x.id]=1; });
+      if (!full && (rows||[]).length>=500) boundaryFull = true;   // 增量边界满页：可能有新行挤入同时间戳区段
       return Promise.resolve(cloudMergeRows(rows, offsetMs, full)).then(function(s){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
       off += (rows||[]).length;
       if ((rows||[]).length>=500) return page();
       if (stat.fails>0 && stat.got===0) throw new Error('auth');
-      var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
+      var c3 = cfg();
+      if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
+      else if (c3 && boundaryFull){ c3.lastFull = 0; setCfg(c3); }   // 下一轮走全量，兜底补齐边界
       return stat;
       });
     });
@@ -5332,36 +5342,41 @@ function cloudPush(){
   });
   if (cur.length) batches.push(cur);
   var delN = rows.filter(function(r){ return Number(r.deleted)===1; }).length;
-  var p = Promise.resolve();
-  batches.forEach(function(b){
-    p = p.then(function(){
-      return fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
-        body: JSON.stringify({ p_room: c.room, p_rows: b }) }, 30000).then(function(r){
-        if (r.status===401||r.status===403) throw new Error('auth');
-        if (!r.ok) throw new Error('http '+r.status);
-        return r.json();
-      }).then(function(res){
-        if (!res || res.ok!==true) throw new Error('云端返回异常');
-        var dd = jget(DIRTY_KEY);
-        b.forEach(function(row){ if (Number(row.deleted)!==1) delete dd[row.id]; });
-        jset(DIRTY_KEY, dd);
-        if (metaDirty() && pushedMetaSnap){
-          setMetaDirty(false);
-          setMetaBase(pushedMetaSnap, Date.now());
-        }
-        if (pushedWbSnap){
-          setWbSyncDirty(false);
-          setWbSyncBase(pushedWbSnap, Date.now());
-        }
-        if (pushedTlSnap){
-          setTLSyncDirty(false);
-          setTLBase(pushedTlSnap, Date.now());
-        }
-        lastPushed = true;
-      });
+  function pushBatch(b){
+    return fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
+      body: JSON.stringify({ p_room: c.room, p_rows: b }) }, 30000).then(function(r){
+      if (r.status===401||r.status===403) throw new Error('auth');
+      if (!r.ok) throw new Error('http '+r.status);
+      return r.json();
+    }).then(function(res){
+      if (!res || res.ok!==true) throw new Error('云端返回异常');
+      var dd = jget(DIRTY_KEY);
+      b.forEach(function(row){ if (Number(row.deleted)!==1) delete dd[row.id]; });
+      jset(DIRTY_KEY, dd);
+      if (metaDirty() && pushedMetaSnap){
+        setMetaDirty(false);
+        setMetaBase(pushedMetaSnap, Date.now());
+      }
+      if (pushedWbSnap){
+        setWbSyncDirty(false);
+        setWbSyncBase(pushedWbSnap, Date.now());
+      }
+      if (pushedTlSnap){
+        setTLSyncDirty(false);
+        setTLBase(pushedTlSnap, Date.now());
+      }
+      lastPushed = true;
     });
-  });
-  return p.then(function(){ return { any: lastPushed, n: rows.length, delN: delN }; });
+  }
+  var idx = 0, CONC = 3;   // 有限并发 3 路：大批量不再逐批串行等待
+  function next(){
+    if (idx >= batches.length) return Promise.resolve();
+    var b = batches[idx++];
+    return Promise.resolve().then(function(){ return pushBatch(b); }).then(next);
+  }
+  var runners = [];
+  for (var i=0;i<Math.min(CONC, batches.length);i++) runners.push(next());
+  return Promise.all(runners).then(function(){ return { any: lastPushed, n: rows.length, delN: delN }; });
 }
 
 function setMode(m, txt){
@@ -5375,6 +5390,24 @@ function setMode(m, txt){
   // 平时只靠 dot-led 颜色表示状态；同步中临时显示进度，结束后复位
 }
 var lastSyncAt = 0, idleHits = 0, sleeping = false;   // 智能同步：连续无更新自动暂停，有改动立即唤醒
+var syncFailCount = 0, lastErrType = '';               // 失败计数（指数退避）与错误类型（auth/crypto/network/http）
+function classifySyncErr(e, isCb){
+  var msg = (e && e.message) || '';
+  if (msg === 'auth') return 'auth';
+  if (msg.indexOf('数据不是本工具加密') === 0 || msg.indexOf('口令不一致') >= 0) return 'crypto';
+  if (msg === 'timeout' || /timeout|aborted/i.test(msg)) return 'network';
+  if (/Failed to fetch|NetworkError|load failed|CORS|network error/i.test(msg)) return 'network';
+  return 'http';
+}
+function syncErrText(type, e, isCb){
+  var msg = (e && e.message) || '';
+  switch (type){
+    case 'auth': return '云端密钥或同步口令不对，点右上角「同步」检查';
+    case 'crypto': return '云端数据与本机口令不一致，请核对同步口令';
+    case 'network': return '连不上云端或网络超时，稍后自动重试';
+    default: return isCb ? (cbErrMsg(e) || '云端返回异常') : ('云端返回异常：' + msg);
+  }
+}
 /* ===== 互联网自动同步（2026-10-24）：总开关 + 后端版本戳 ===== */
 function autoSyncOn(){ var c = cfg(); return !!(c && c.auto !== false); }
 function backendLabel(b){ return b === 'cb' ? '腾讯云 TCB' : 'Supabase'; }
@@ -5461,10 +5494,18 @@ function runSync(auto){
     if (aborted || runToken !== window.__syncToken) return;
     takeSnap(); diffDirty();                 // 先对齐基线再算增量，避免全量重推
     setTimeout(function(){ saveMirror(); }, 0);    // 整库写入延后：不占点击事件的主线程
-    lastErr = ''; lastSyncAt = Date.now(); setMode(isPaused() ? 'pause' : 'ok');
+    lastErr = ''; lastSyncAt = Date.now(); syncFailCount = 0; lastErrType = ''; setMode(isPaused() ? 'pause' : 'ok');
     try { stampSyncedBackend(); } catch (e) {}   // 记下「这次同步到哪个后端」
     requestAnimationFrame(function(){ render(); checkBackupHint(); });
     logSync({ t: Date.now(), ok:true, add: finalStat.add||0, upd: finalStat.upd||0, del: finalStat.del||0, up: pushedN||0 });
+    // 自动云端备份：距上次超 6 小时，或本轮改动 ≥20 张，静默写一次快照（失败不打断同步）
+    try{
+      var lastBak = Number(localStorage.getItem('moxia-last-backup'))||0;
+      var changed = (finalStat.add||0)+(finalStat.upd||0)+(finalStat.del||0);
+      if (cfg() && cards.length && (Date.now()-lastBak > 21600000 || changed >= 20)){
+        cloudBackupNow(true).catch(function(){});
+      }
+    }catch(e){}
     // 智能暂停：本次既没拉到也没推到 → 连续 2 次后自动休眠（停止 12 秒轮询，只留 10 分钟心跳）
     if (finalStat && finalStat.got===0 && finalStat.del===0 && !pushedAny){ idleHits++; }
     else { idleHits = 0; sleeping = false; }
@@ -5483,15 +5524,16 @@ function runSync(auto){
     clearTimeout(watchdog);
     if (aborted || runToken !== window.__syncToken) return;
     var msg = (e && e.message) || '';
-    var isCb = false, cbM = null;
-    try{ isCb = !!(cfg() && cfg().backend==='cb'); if (isCb) cbM = cbErrMsg(e); }catch(err){}
-    lastErr = msg==='auth' ? '云端密钥或同步口令不对，点右上角「同步」检查'
-      : (msg.indexOf('数据不是本工具加密')===0 ? '云端数据与本机口令不一致，请核对同步口令'
-      : (isCb && cbM ? cbM : '连不上云端，稍后自动重试'));
+    var isCb = false;
+    try{ isCb = !!(cfg() && cfg().backend==='cb'); }catch(err){}
+    lastErrType = classifySyncErr(e, isCb);
+    lastErr = syncErrText(lastErrType, e, isCb);
+    syncFailCount++;
+    var back = Math.min(15000 * Math.pow(2, Math.min(syncFailCount-1, 3)), 120000);   // 指数退避：15s→30s→60s→120s 封顶
     setMode('err');
-    logSync({ t: Date.now(), ok:false, err: lastErr });
+    logSync({ t: Date.now(), ok:false, err: lastErr, type: lastErrType, n: syncFailCount });
     if (!auto) showToast(lastErr, false);   // 自动同步失败静默，只亮状态灯；手动操作才弹提示，避免反复打扰
-    scheduleSync(15000);
+    scheduleSync(back);
   }).then(function(){ clearTimeout(watchdog); syncing = false; });
 }
 /* v157：排障钩子，供自检脚本/控制台确认同步卡在哪一步（不影响正常逻辑） */
@@ -7148,34 +7190,33 @@ function renderSyncLog(){
   box.innerHTML = html;
 }
 /* 云端备份：把全部卡片+设置加密快照存到云端（idea_cards 内 id='__backup__' 槽位，同步引擎已跳过该行） */
+function buildBackupSnap(){
+  return { v:1, t:Date.now(), cards: cards, meta: (typeof metaSnap==='function') ? metaSnap() : null,
+    wb: (typeof window.__wbGet==='function') ? (function(){ try{ return window.__wbGet(); }catch(e){ return null; } })() : null,
+    tl: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-order')||'null'); }catch(e){ return null; } })(),
+    tlTracks: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-tracks')||'null'); }catch(e){ return null; } })() };
+}
+function cloudBackupNow(silent){
+  var c = cfg(); if (!c || !cards.length) return Promise.resolve();
+  try{ needCrypto(); }catch(e){ return Promise.reject(e); }
+  var enc = IdeaCrypto.encStr(JSON.stringify(buildBackupSnap()), c.token);
+  var save = c.backend==='cb'
+    ? cbBackupSave(enc)
+    : fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
+        body: JSON.stringify({ p_room: c.room, p_rows: [{ id:'__backup__', data:enc, updated:Date.now(), deleted:0 }] }) }, 30000)
+      .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); })
+      .then(function(res){ if (!res || res.ok!==true) throw new Error('云端返回异常'); });
+  return save.then(function(){
+    try{ localStorage.setItem('moxia-last-backup', String(Date.now())); }catch(e){}
+    if (!silent) showToast('💾 云端备份已保存（'+cards.length+' 张卡片 + 设置 + 写作台）', false);
+  });
+}
 $('#btn-cloud-backup').addEventListener('click', function(){
   var c = cfg(); if (!c){ alert('请先在「🏮 墨匣云阁」配置云端同步'); return; }
   try{ needCrypto(); }catch(e){ alert('缺少加密组件'); return; }
   if (!cards.length){ alert('还没有卡片，无需备份'); return; }
-  var snap = { v:1, t:Date.now(), cards: cards, meta: (typeof metaSnap==='function') ? metaSnap() : null,
-    wb: (typeof window.__wbGet==='function') ? (function(){ try{ return window.__wbGet(); }catch(e){ return null; } })() : null,
-    tl: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-order')||'null'); }catch(e){ return null; } })(),
-    tlTracks: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-tracks')||'null'); }catch(e){ return null; } })() };
-  var enc;
-  try{ enc = IdeaCrypto.encStr(JSON.stringify(snap), c.token); }
-  catch(e){ alert('备份加密失败：' + e.message); return; }
   if (!confirm('把当前 ' + cards.length + ' 张卡片 + 设置（分类/便签/主题/书册）+ 写作台书册作为云端备份快照保存？将覆盖上一次云端备份。')) return;
-  if (c.backend==='cb'){
-    cbBackupSave(enc).then(function(){
-      try{ localStorage.setItem('moxia-last-backup', String(Date.now())); }catch(e){}
-      showToast('💾 云端备份已保存（'+cards.length+' 张卡片 + 设置 + 写作台）', false);
-    }).catch(function(e){ showToast('备份失败：' + ((e&&e.message)||''), false); });
-    return;
-  }
-  fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
-    body: JSON.stringify({ p_room: c.room, p_rows: [{ id:'__backup__', data:enc, updated:Date.now(), deleted:0 }] }) }, 30000)
-  .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); })
-  .then(function(res){
-    if (!res || res.ok!==true) throw new Error('云端返回异常');
-    try{ localStorage.setItem('moxia-last-backup', String(Date.now())); }catch(e){}
-    showToast('💾 云端备份已保存（'+cards.length+' 张卡片 + 设置 + 写作台）', false);
-  })
-  .catch(function(e){ showToast('备份失败：' + ((e&&e.message)||''), false); });
+  cloudBackupNow(false).catch(function(e){ showToast('备份失败：' + ((e&&e.message)||''), false); });
 });
 /* 从云端备份恢复（覆盖当前全部卡片与设置） */
 $('#btn-cloud-restore').addEventListener('click', function(){
@@ -8903,20 +8944,23 @@ function loadCloudUsage(){
   }
   if (!/^https:\/\/.+/.test(c.server||'')){ u.hidden = true; b.hidden = true; return; }
   u.hidden = false; u.textContent = '云端：查询中…'; b.hidden = true;
-  var alive = 0, tomb = 0, oldTomb = 0, cutoff = Date.now() - 90*24*3600*1000;
-  function countUsagePage(offset){
-    return fetchT(srvUrl()+'/rest/v1/idea_cards?select=updated,deleted&room=eq.'+encodeURIComponent(c.room)+'&order=updated.asc&limit=500&offset='+offset, { headers: head() }, 15000)
-      .then(function(r){ if (!r.ok) throw new Error('http '+r.status); return r.json(); })
-      .then(function(list){
-        list = list || [];
-        list.forEach(function(row){
-          if (Number(row.deleted)===1){ tomb++; if (Number(row.updated) < cutoff) oldTomb++; }
-          else alive++;
-        });
-        if (list.length >= 500) return countUsagePage(offset + list.length);
+  var cutoff = Date.now() - 90*24*3600*1000;
+  function countRows(cond){
+    var url = srvUrl()+'/rest/v1/idea_cards?select=id&room=eq.'+encodeURIComponent(c.room)+'&'+cond+'&limit=1';
+    return fetchT(url, { headers: Object.assign(head(), { 'Prefer':'count=exact' }) }, 15000)
+      .then(function(r){
+        if (!r.ok) throw new Error('http '+r.status);
+        var cr = r.headers.get('content-range') || '';
+        var tot = cr.split('/')[1];
+        return tot ? Number(tot) : 0;
       });
   }
-  countUsagePage(0).then(function(){
+  Promise.all([
+    countRows('deleted=eq.0'),
+    countRows('deleted=eq.1'),
+    countRows('deleted=eq.1&updated=lt.'+cutoff)
+  ]).then(function(v){
+    var alive = v[0], tomb = v[1], oldTomb = v[2];
     u.innerHTML = usageLine(alive, tomb);
     if (oldTomb > 0){
       b.hidden = false;
@@ -8982,10 +9026,25 @@ function openSyncModal(){
   $('#s-stat').textContent = stat;
   var ow=$('#btn-open-web'); if (ow) ow.hidden = !isFileMode();
   var lastBak = null; try{ lastBak = localStorage.getItem('moxia-last-backup'); }catch(e){}
-  if (c && lastBak && !isFileMode()){
-    var bakLine = $('#s-stat').textContent;
-    $('#s-stat').textContent = bakLine + '　💾 上次云端备份：' + new Date(Number(lastBak)).toLocaleString();
+  if (c && lastBak){
+    var bn = Number(lastBak)||0;
+    var bakTxt = '　💾 上次云端备份：' + new Date(bn).toLocaleString();
+    if (Date.now()-bn > 86400000) bakTxt += '（已较旧，建议手动备份）';
+    $('#s-stat').textContent += bakTxt;
   }
+  try{
+    var lastLog = null, larr = JSON.parse(localStorage.getItem(SYNCLOG_KEY)||'[]');
+    if (Array.isArray(larr) && larr.length) lastLog = larr[larr.length-1];
+    if (lastLog){
+      var sl = [];
+      if (lastLog.add) sl.push('新增'+lastLog.add);
+      if (lastLog.upd) sl.push('更新'+lastLog.upd);
+      if (lastLog.del) sl.push('删除'+lastLog.del);
+      if (lastLog.up) sl.push('上传'+lastLog.up);
+      if (!lastLog.ok) sl.push('失败');
+      $('#s-stat').textContent += '　⟳ 上次同步：' + (sl.length ? sl.join('，') : '无变化') + '　' + new Date(lastLog.t||Date.now()).toLocaleTimeString();
+    }
+  }catch(e){}
   var autoEl = $('#s-auto');
   if (autoEl) { autoEl.checked = c ? (c.auto !== false) : true; }
   renderAutoState(); bindAutoSyncSwitch();
@@ -9046,6 +9105,7 @@ function renderConflicts(){
 }
 $('#btn-conflicts').addEventListener('click', function(){
   renderConflicts();
+  syncModal.classList.remove('show');   // 子流程弹窗：先收起云阁，避免两层叠盖
   $('#conflict-modal').classList.add('show');
 });
 $('#btn-conflict-close').addEventListener('click', function(){ $('#conflict-modal').classList.remove('show'); });
@@ -9169,6 +9229,7 @@ $('#btn-sync-save').addEventListener('click', function(){
     && old.room===room && old.token===t;
   var keep = {};
   if (wasSame && old){ keep.cursor = old.cursor; keep.lastFull = old.lastFull; keep.paused = old.paused; }
+  if (targetChanged){ try{ localStorage.setItem(DEL_KEY, '{}'); }catch(e){} }   // 换后端/房间：清旧墓碑，避免在新后端误删他端卡片
   var keepAuto = (old && old.auto === false) ? false : true;
   var nc = { mode:'cloud', backend:bk, room:room, token:t, cursor: keep.cursor||0, lastFull: keep.lastFull||0,
              paused: !!keep.paused, auto: keepAuto };
