@@ -7225,23 +7225,61 @@ function renderSyncLog(){
   box.innerHTML = html;
 }
 /* 云端备份：把全部卡片+设置加密快照存到云端（idea_cards 内 id='__backup__' 槽位，同步引擎已跳过该行） */
+/* 大快照按行分片：整段密文超过 BAK_SLICE 时拆成 __backup__#0..n-1，索引行记录分片数与长度，
+   避免单条报文过大触发后端语句超时（57014）；恢复时按索引拼接整段再解密。 */
+var BAK_SLICE = 2000000;
+function bakPartId(k){ return '__backup__#'+k; }
 function buildBackupSnap(){
   return { v:1, t:Date.now(), cards: cards, meta: (typeof metaSnap==='function') ? metaSnap() : null,
     wb: (typeof window.__wbGet==='function') ? (function(){ try{ return window.__wbGet(); }catch(e){ return null; } })() : null,
     tl: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-order')||'null'); }catch(e){ return null; } })(),
     tlTracks: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-tracks')||'null'); }catch(e){ return null; } })() };
 }
+function sbBakRow(id, data, deleted){
+  var c = cfg();
+  return fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
+    body: JSON.stringify({ p_room: c.room, p_rows: [{ id:id, data:data, updated:Date.now(), deleted:deleted?1:0 }] }) }, 30000)
+    .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); })
+    .then(function(res){ if (!res || res.ok!==true) throw new Error('云端返回异常'); });
+}
+function sbBakReadMeta(){
+  var c = cfg();
+  return fetchT(srvUrl()+'/rest/v1/idea_cards?select=id,data&room=eq.'+encodeURIComponent(c.room)+'&id=eq.__backup__', { headers: head() }, 20000)
+    .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); })
+    .then(function(rows){
+      if (!rows || !rows.length) return null;
+      try{ return JSON.parse(IdeaCrypto.decStr(rows[0].data, c.token)); }catch(e){ return null; }
+    });
+}
 function cloudBackupNow(silent){
   var c = cfg(); if (!c || !cards.length) return Promise.resolve();
   try{ needCrypto(); }catch(e){ return Promise.reject(e); }
-  var enc = IdeaCrypto.encStr(JSON.stringify(buildBackupSnap()), c.token);
-  var save = c.backend==='cb'
-    ? cbBackupSave(enc)
-    : fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
-        body: JSON.stringify({ p_room: c.room, p_rows: [{ id:'__backup__', data:enc, updated:Date.now(), deleted:0 }] }) }, 30000)
-      .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); })
-      .then(function(res){ if (!res || res.ok!==true) throw new Error('云端返回异常'); });
-  return save.then(function(){
+  var whole;
+  try{ whole = IdeaCrypto.encStr(JSON.stringify(buildBackupSnap()), c.token); }
+  catch(e){ return Promise.reject(e); }
+  var task;
+  if (c.backend==='cb'){
+    task = cbBackupSave(whole);
+  } else if (whole.length <= BAK_SLICE){
+    task = sbBakReadMeta().then(function(oldMeta){
+      var oldN = (oldMeta && Number.isInteger(oldMeta.chunks)) ? oldMeta.chunks : 0;
+      var chain = Promise.resolve();
+      for (var k=0; k<oldN; k++){ (function(kk){ chain = chain.then(function(){ return sbBakRow(bakPartId(kk), '', true); }); })(k); }
+      return chain.then(function(){ return sbBakRow('__backup__', whole, false); });
+    });
+  } else {
+    var parts = [];
+    for (var i=0; i<whole.length; i+=BAK_SLICE) parts.push(whole.slice(i, i+BAK_SLICE));
+    task = sbBakReadMeta().then(function(oldMeta){
+      var oldN = (oldMeta && Number.isInteger(oldMeta.chunks)) ? oldMeta.chunks : 1;
+      var chain = Promise.resolve();
+      parts.forEach(function(p, k){ chain = chain.then(function(){ return sbBakRow(bakPartId(k), p, false); }); });
+      for (var k=parts.length; k<oldN; k++){ (function(kk){ chain = chain.then(function(){ return sbBakRow(bakPartId(kk), '', true); }); })(k); }
+      var idx = IdeaCrypto.encStr(JSON.stringify({ v:2, chunks:parts.length, lens:parts.map(function(x){return x.length;}), t:Date.now() }), c.token);
+      return chain.then(function(){ return sbBakRow('__backup__', idx, false); });
+    });
+  }
+  return task.then(function(){
     try{ localStorage.setItem('moxia-last-backup', String(Date.now())); }catch(e){}
     if (!silent) showToast('💾 云端备份已保存（'+cards.length+' 张卡片 + 设置 + 写作台）', false);
   });
@@ -7262,15 +7300,30 @@ $('#btn-cloud-restore').addEventListener('click', function(){
   if (c.backend==='cb'){
     getBackup = cbBackupLoad().then(function(row){ return row ? [row] : []; });
   } else {
-    getBackup = fetchT(srvUrl()+'/rest/v1/idea_cards?select=id,data&room=eq.'+encodeURIComponent(c.room)+'&id=eq.__backup__', { headers: head() }, 20000)
+    getBackup = fetchT(srvUrl()+'/rest/v1/idea_cards?select=id,data&room=eq.'+encodeURIComponent(c.room)+'&id=like.__backup__*', { headers: head() }, 20000)
       .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); });
   }
   getBackup
   .then(function(rows){
     if (!rows || !rows.length){ alert('云端还没有备份快照。请先点「💾 云端备份」创建一次。'); return; }
-    var snap;
-    try{ snap = JSON.parse(IdeaCrypto.decStr(rows[0].data, c.token)); }
-    catch(e){ alert('备份解密失败：同步口令不一致或数据损坏'); return; }
+    var map = {}; rows.forEach(function(r){ map[r.id] = r; });
+    var idx = map['__backup__'];
+    if (!idx){ alert('云端还没有备份快照。请先点「💾 云端备份」创建一次。'); return; }
+    var snap, idxMeta = null;
+    try{ idxMeta = JSON.parse(IdeaCrypto.decStr(idx.data, c.token)); }catch(e){}
+    if (idxMeta && Number.isInteger(idxMeta.chunks)){
+      /* 分片备份：按索引拉取各片，拼回整段密文后再解密 */
+      var pieces = [];
+      for (var k=0; k<idxMeta.chunks; k++){
+        var pr = map[bakPartId(k)];
+        if (!pr) throw new Error('备份分片缺失 #'+k);
+        pieces.push(pr.data);
+      }
+      var whole = pieces.join('');
+      snap = JSON.parse(IdeaCrypto.decStr(whole, c.token));
+    } else {
+      snap = JSON.parse(IdeaCrypto.decStr(idx.data, c.token));
+    }
     if (!snap || !Array.isArray(snap.cards)){ alert('备份内容不完整'); return; }
     cards = snap.cards;
     try{ localStorage.removeItem(CUR_BOOK_KEY); }catch(e){}
