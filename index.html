@@ -1442,6 +1442,14 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
 .wa-pick-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600;color:var(--ink)}
 .wa-pick-head .x{margin-left:auto;cursor:pointer;color:var(--muted);font-size:16px}
 .wa-pick-list{padding:8px;overflow-y:auto}
+/* 章节 AI 助手 */
+.wa-ai-body{padding:14px;display:flex;flex-direction:column;min-height:0}
+.wa-ai-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.wa-ai-btn{font-size:12px}
+.wa-ai-status{font-size:12px;color:var(--muted);min-height:18px;margin:6px 0}
+.wa-ai-status.err{color:#c0392b}
+.wa-ai-out{min-height:140px;max-height:38vh;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:10px 12px;white-space:pre-wrap;line-height:1.9;font-size:14px;color:var(--ink);background:var(--input-bg,#00000006)}
+.wa-ai-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 /* 写作统计 */
 .wa-stats-body{padding:12px;overflow-y:auto;font-size:13px}
 .ws-row{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--line)}
@@ -3470,15 +3478,25 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
   <div class="modal-actions"><button class="btn primary" id="btn-wp-close">关闭</button></div>
 </div></div>
 <div id="ai-modal" class="overlay"><div class="modal"><h3 class="serif">✨ AI 设置</h3>
-  <p class="hint" style="margin:6px 0 10px">密钥只保存在本机浏览器，请求直连官方接口，不走任何第三方。</p>
+  <p class="hint" style="margin:6px 0 10px">密钥只保存在本机浏览器，由浏览器直连所选接口，不经我们的服务器中转。</p>
   <label style="display:block;font-size:12px;margin:8px 0 4px">AI 服务商</label>
   <select id="ai-provider" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);">
     <option value="deepseek">DeepSeek（默认，便宜好用）</option>
+    <option value="claude">Claude / Anthropic（长文写作强）</option>
+    <option value="kimi">Kimi / Moonshot（中文长文）</option>
+    <option value="qwen">通义千问 Qwen（阿里云）</option>
+    <option value="openai">OpenAI / GPT</option>
     <option value="doubao">豆包 / 火山引擎（中文写作 + 看图）</option>
+    <option value="custom">自定义（任意 OpenAI 兼容接口）</option>
     <option value="local">本地 Ollama（localhost，免费离线）</option>
   </select>
   <label style="display:block;font-size:12px;margin:10px 0 4px">API Key</label>
   <input type="password" id="ai-key" placeholder="sk-...（DeepSeek）或 ark-...（豆包）" autocomplete="off">
+  <label style="display:block;font-size:12px;margin:10px 0 4px">创造力（温度）<span id="ai-temp-val" style="color:var(--muted);margin-left:6px">0.85</span></label>
+  <div style="display:flex;align-items:center;gap:10px">
+    <input type="range" id="ai-temp" min="0" max="1.5" step="0.05" value="0.85" style="flex:1">
+    <span style="font-size:11px;color:var(--muted);white-space:nowrap">稳 ←→ 放飞</span>
+  </div>
   <div id="ai-doubao-fields" style="display:none">
     <label style="display:block;font-size:12px;margin:10px 0 4px">推理接入点 ID（ep-xxx）——文本补完用</label>
     <input type="text" id="ai-endpoint-text" placeholder="ep-2025xxxx-xxxxx" autocomplete="off">
@@ -3491,6 +3509,18 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
     <label style="display:block;font-size:12px;margin:10px 0 4px">模型名</label>
     <input type="text" id="ai-local-model" placeholder="deepseek-r1:7b" autocomplete="off">
     <p class="hint">需要电脑已装 Ollama 并拉过模型；若浏览器报跨域，用 <code>OLLAMA_ORIGINS=* ollama serve</code> 启动 Ollama。</p>
+  </div>
+  <div id="ai-model-fields" style="display:none">
+    <label style="display:block;font-size:12px;margin:10px 0 4px">模型名（可选，留空用默认）</label>
+    <input type="text" id="ai-model-override" placeholder="如 claude-sonnet-4-5 / qwen-plus，留空用默认" autocomplete="off">
+    <p class="hint">Claude 走 Anthropic 原生接口；若官方地址浏览器直连受限，可改选「自定义」接入兼容中转。</p>
+  </div>
+  <div id="ai-custom-fields" style="display:none">
+    <label style="display:block;font-size:12px;margin:10px 0 4px">接口地址 Base URL（OpenAI 兼容，到 /v1）</label>
+    <input type="text" id="ai-custom-base" placeholder="https://api.example.com/v1" autocomplete="off">
+    <label style="display:block;font-size:12px;margin:10px 0 4px">模型名</label>
+    <input type="text" id="ai-custom-model" placeholder="模型标识" autocomplete="off">
+    <p class="hint">支持任意 OpenAI 兼容网关 / 中转；官方接口若被浏览器跨域拦截，可在此填兼容中转地址。</p>
   </div>
   <div class="modal-actions">
     <button class="btn ghost" id="btn-ai-close">关闭</button>
@@ -5386,9 +5416,9 @@ function cloudPush(){
   var delN = rows.filter(function(r){ return Number(r.deleted)===1; }).length;
   function pushBatch(b){
     return fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
-      body: JSON.stringify({ p_room: c.room, p_rows: b }) }, 30000).then(function(r){
+      body: JSON.stringify({ p_room: c.room, p_rows: b }) }, 30000).then(async function(r){
       if (r.status===401||r.status===403) throw new Error('auth');
-      if (!r.ok) throw new Error('http '+r.status);
+      if (!r.ok){ var _t=''; try{ _t=await r.text(); }catch(e){} throw new Error('http '+r.status+(_t?' · '+String(_t).slice(0,160):'')); }
       return r.json();
     }).then(function(res){
       if (!res || res.ok!==true) throw new Error('云端返回异常');
@@ -7252,7 +7282,7 @@ function sbBakRow(id, data, deleted){
   var c = cfg();
   return fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
     body: JSON.stringify({ p_room: c.room, p_rows: [{ id:id, data:data, updated:Date.now(), deleted:deleted?1:0 }] }) }, 30000)
-    .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); })
+    .then(async function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok){ var _t=''; try{ _t=await r.text(); }catch(e){} throw new Error('http '+r.status+(_t?' · '+String(_t).slice(0,160):'')); } return r.json(); })
     .then(function(res){ if (!res || res.ok!==true) throw new Error('云端返回异常'); });
 }
 function sbBakReadMeta(){
@@ -8292,11 +8322,13 @@ var AI_EP_TEXT='moxia-ai-ep-text';
 var AI_EP_VISION='moxia-ai-ep-vision';
 var AI_BASE='moxia-ai-base';
 var AI_MODEL='moxia-ai-model';
+var AI_TEMP='moxia-ai-temp';
 function aiKey(){ try{ return localStorage.getItem(AI_KEY)||''; }catch(e){ return ''; } }
 function setAiKey(k){ try{ k ? localStorage.setItem(AI_KEY, k) : localStorage.removeItem(AI_KEY); }catch(e){} }
 function aiProvider(){ try{ return localStorage.getItem(AI_PROVIDER)||'deepseek'; }catch(e){ return 'deepseek'; } }
 function aiEpText(){ try{ return localStorage.getItem(AI_EP_TEXT)||''; }catch(e){ return ''; } }
 function aiEpVision(){ try{ return localStorage.getItem(AI_EP_VISION)||''; }catch(e){ return ''; } }
+function aiTemp(){ try{ var t=parseFloat(localStorage.getItem(AI_TEMP)); if(isNaN(t)) return 0.85; return Math.min(1.5, Math.max(0, t)); }catch(e){ return 0.85; } }
 var aiModal=$('#ai-modal');
 function openAiModal(){
   $('#ai-provider').value=aiProvider();
@@ -8304,8 +8336,13 @@ function openAiModal(){
   $('#ai-endpoint-text').value=aiEpText();
   $('#ai-endpoint-vision').value=aiEpVision();
   try{
-    $('#ai-local-base').value=localStorage.getItem(AI_BASE)||'http://localhost:11434/v1';
-    $('#ai-local-model').value=localStorage.getItem(AI_MODEL)||'deepseek-r1:7b';
+    var base=localStorage.getItem(AI_BASE)||'', model=localStorage.getItem(AI_MODEL)||'';
+    $('#ai-local-base').value=base||'http://localhost:11434/v1';
+    $('#ai-local-model').value=model||'deepseek-r1:7b';
+    var ov=$('#ai-model-override'); if(ov) ov.value=model;
+    var cb=$('#ai-custom-base'); if(cb) cb.value=base;
+    var cm=$('#ai-custom-model'); if(cm) cm.value=model;
+    var tEl=$('#ai-temp'); if(tEl){ tEl.value=aiTemp(); var tv=$('#ai-temp-val'); if(tv) tv.textContent=aiTemp().toFixed(2); }
   }catch(e){}
   toggleDoubaoFields();
   aiModal.classList.add('show');
@@ -8313,11 +8350,14 @@ function openAiModal(){
 }
 function toggleDoubaoFields(){
   var p=$('#ai-provider').value;
-  document.getElementById('ai-doubao-fields').style.display = p==='doubao' ? 'block' : 'none';
-  var lf=document.getElementById('ai-local-fields');
-  if(lf) lf.style.display = p==='local' ? 'block' : 'none';
+  var show=function(id,on){ var el=document.getElementById(id); if(el) el.style.display=on?'block':'none'; };
+  show('ai-doubao-fields', p==='doubao');
+  show('ai-local-fields', p==='local');
+  show('ai-custom-fields', p==='custom');
+  show('ai-model-fields', p==='claude'||p==='kimi'||p==='qwen'||p==='openai');
 }
 $('#ai-provider').addEventListener('change', toggleDoubaoFields);
+(function(){ var tEl=$('#ai-temp'); if(tEl) tEl.addEventListener('input', function(){ var tv=$('#ai-temp-val'); if(tv) tv.textContent=parseFloat(this.value).toFixed(2); }); })();
 $('#btn-ai-close').addEventListener('click', function(){ aiModal.classList.remove('show'); });
 $('#btn-ai-save').addEventListener('click', function(){
   var k=$('#ai-key').value.trim();
@@ -8327,8 +8367,13 @@ $('#btn-ai-save').addEventListener('click', function(){
     localStorage.setItem(AI_PROVIDER, p);
     localStorage.setItem(AI_EP_TEXT, $('#ai-endpoint-text').value.trim());
     localStorage.setItem(AI_EP_VISION, $('#ai-endpoint-vision').value.trim());
-    localStorage.setItem(AI_BASE, $('#ai-local-base').value.trim());
-    localStorage.setItem(AI_MODEL, $('#ai-local-model').value.trim());
+    var base='', model='';
+    if(p==='local'){ base=$('#ai-local-base').value.trim(); model=$('#ai-local-model').value.trim(); }
+    else if(p==='custom'){ base=$('#ai-custom-base').value.trim(); model=$('#ai-custom-model').value.trim(); }
+    else { model=($('#ai-model-override')&&$('#ai-model-override').value.trim())||''; }
+    localStorage.setItem(AI_BASE, base);
+    localStorage.setItem(AI_MODEL, model);
+    var tEl=$('#ai-temp'); if(tEl) localStorage.setItem(AI_TEMP, tEl.value);
   }catch(e){}
   aiModal.classList.remove('show');
   showToast('AI 设置已保存（仅存本机）', false);
@@ -8339,41 +8384,111 @@ function aiEndpoint(){
   var p=aiProvider();
   if(p==='doubao') return 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
   if(p==='local'){ try{ var b=localStorage.getItem(AI_BASE)||'http://localhost:11434/v1'; return String(b).replace(/\/+$/,'')+'/chat/completions'; }catch(e){ return 'http://localhost:11434/v1/chat/completions'; } }
+  if(p==='claude') return 'https://api.anthropic.com/v1/messages';
+  if(p==='kimi') return 'https://api.moonshot.cn/v1/chat/completions';
+  if(p==='qwen') return 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
+  if(p==='openai') return 'https://api.openai.com/v1/chat/completions';
+  if(p==='custom'){ try{ var cb=localStorage.getItem(AI_BASE)||''; return String(cb).replace(/\/+$/,'')+'/chat/completions'; }catch(e){ return ''; } }
   return 'https://api.deepseek.com/chat/completions';
 }
 function aiModelName(){
-  var p=aiProvider();
+  var p=aiProvider(), ov='';
+  try{ ov=localStorage.getItem(AI_MODEL)||''; }catch(e){}
+  if(ov) return ov;
   if(p==='doubao') return aiEpText() || 'doubao-pro-32k';
-  if(p==='local'){ try{ return localStorage.getItem(AI_MODEL)||'deepseek-r1:7b'; }catch(e){ return 'deepseek-r1:7b'; } }
+  if(p==='local') return 'deepseek-r1:7b';
+  if(p==='claude') return 'claude-sonnet-4-5';
+  if(p==='kimi') return 'moonshot-v1-32k';
+  if(p==='qwen') return 'qwen-plus';
+  if(p==='openai') return 'gpt-4o-mini';
+  if(p==='custom') return '';
   return 'deepseek-chat';
 }
-function callAI(messages, maxTok){
-  var key=aiKey();
-  var isLocal=aiProvider()==='local';
-  if(!key && !isLocal){ openAiModal(); showToast('请先在 ⋯ → ✨ AI 设置 里填入 API Key', false); return Promise.reject('no-key'); }
-  var hdrs={ 'content-type':'application/json' };
-  if(!isLocal) hdrs['authorization']='Bearer '+key;
-  return fetch(aiEndpoint(), {
-    method:'POST',
-    headers:hdrs,
-    body: JSON.stringify({
-      model: aiModelName(),
-      messages: messages,
-      temperature: 0.85,
-      max_tokens: maxTok||1200,
-      stream: false
-    })
-  }).then(function(r){
-    if(!r.ok){
-      return r.text().then(function(t){ throw new Error('HTTP '+r.status+(t?' · '+t.slice(0,200):'')); });
-    }
+function callAI(messages, maxTok, onToken){
+  var p=aiProvider(), key=aiKey(), isLocal=p==='local', isCustom=p==='custom';
+  if(!key && !isLocal && !isCustom){ openAiModal(); showToast('请先在 ⋯ → ✨ AI 设置 里填入 API Key', false); return Promise.reject('no-key'); }
+  if(p==='claude') return callClaude(messages, maxTok, key, onToken);
+  return callOpenAICompat(messages, maxTok, key, onToken);
+}
+function parseChatJson(j, kind){
+  var txt;
+  if(kind==='claude') txt = j && j.content && j.content[0] && j.content[0].text;
+  else txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  if(!txt) throw new Error('AI 未返回内容');
+  return txt.trim();
+}
+function fetchNonStream(url, hdrs, body, kind){
+  return fetch(url, { method:'POST', headers:hdrs, body:JSON.stringify(body) }).then(function(r){
+    if(!r.ok){ return r.text().then(function(t){ throw new Error('HTTP '+r.status+(t?' · '+t.slice(0,200):'')); }); }
     return r.json();
-  }).then(function(j){
-    var txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-    if(!txt) throw new Error('AI 未返回内容');
-    return txt.trim();
+  }).then(function(j){ return parseChatJson(j, kind); });
+}
+function streamChat(url, hdrs, body, kind, onDelta){
+  return fetch(url, { method:'POST', headers:hdrs, body:JSON.stringify(body) }).then(function(r){
+    if(!r.ok){ return r.text().then(function(t){ throw new Error('HTTP '+r.status+(t?' · '+t.slice(0,200):'')); }); }
+    if(!r.body || !r.body.getReader) return r.json().then(function(j){ return parseChatJson(j, kind); });
+    var reader=r.body.getReader();
+    var dec=new TextDecoder();
+    var buf='', full='';
+    function pump(){
+      return reader.read().then(function(res){
+        if(res.done) return full;
+        buf+=dec.decode(res.value, {stream:true});
+        var idx;
+        while((idx=buf.indexOf('\n'))>=0){
+          var line=buf.slice(0, idx).trim(); buf=buf.slice(idx+1);
+          if(!line || line.indexOf('data:')!==0) continue;
+          var data=line.slice(5).trim();
+          if(data==='[DONE]') return full;
+          var j; try{ j=JSON.parse(data); }catch(e){ continue; }
+          var piece='';
+          if(kind==='claude'){
+            if(j.type==='content_block_delta' && j.delta && j.delta.text) piece=j.delta.text;
+          } else {
+            var d=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;
+            if(d) piece=d;
+          }
+          if(piece){ full+=piece; if(onDelta) onDelta(piece, full); }
+        }
+        return pump();
+      });
+    }
+    return pump();
   });
 }
+function callOpenAICompat(messages, maxTok, key, onToken){
+  var hdrs={ 'content-type':'application/json' };
+  if(key) hdrs['authorization']='Bearer '+key;
+  var body={
+    model: aiModelName(),
+    messages: messages,
+    temperature: aiTemp(),
+    max_tokens: maxTok||1200
+  };
+  if(!onToken){ body.stream=false; return fetchNonStream(aiEndpoint(), hdrs, body, 'openai'); }
+  body.stream=true;
+  return streamChat(aiEndpoint(), hdrs, body, 'openai', onToken).catch(function(){
+    body.stream=false;
+    return fetchNonStream(aiEndpoint(), hdrs, body, 'openai');
+  });
+}
+function callClaude(messages, maxTok, key, onToken){
+  var sys='';
+  var msgs=messages.filter(function(m){
+    if(m.role==='system'){ sys=(sys?sys+'\n':'')+m.content; return false; }
+    return true;
+  });
+  var body={ model: aiModelName(), max_tokens: maxTok||1200, temperature: Math.min(1, aiTemp()), messages: msgs };
+  if(sys) body.system=sys;
+  var hdrs={ 'content-type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01' };
+  if(!onToken){ body.stream=false; return fetchNonStream('https://api.anthropic.com/v1/messages', hdrs, body, 'claude'); }
+  body.stream=true;
+  return streamChat('https://api.anthropic.com/v1/messages', hdrs, body, 'claude', onToken).catch(function(){
+    body.stream=false;
+    return fetchNonStream('https://api.anthropic.com/v1/messages', hdrs, body, 'claude');
+  });
+}
+try{ window.__aiProbe={ aiEndpoint:aiEndpoint, aiModelName:aiModelName, callAI:callAI, callClaude:callClaude, callOpenAICompat:callOpenAICompat, openAiModal:openAiModal }; }catch(e){}
 function showRelAI(txt){
   var out=document.getElementById('ai-rel-out');
   if(!out) return;
@@ -8406,7 +8521,7 @@ function aiAction(kind){
   };
   aiBusy=true;
   aiStatus(kind==='continue'?'续写中…':(kind==='expand'?'扩写中…':'润色中…'));
-  callAI([{role:'system',content:sys},{role:'user',content:promptMap[kind]}]).then(function(txt){
+  callAI([{role:'system',content:sys},{role:'user',content:promptMap[kind]}], null, function(delta, full){ aiStatus(full.length>120?full.slice(0,120)+'…':full); }).then(function(txt){
     if(kind==='polish'){
       $('#f-content').value=txt;
     } else if(kind==='expand'){
@@ -8430,7 +8545,7 @@ function aiJielong(){
   if(!content && !title){ showToast('先写点内容，再接龙', false); $('#f-content').focus(); return; }
   var sys='你是资深小说创作助手，擅长顺着灵感写出承接的新情节。只输出正文内容，不要解释、不要加标题、不要用引号包裹全文。';
   aiBusy=true; aiStatus('接龙生成中…');
-  callAI([{role:'system',content:sys},{role:'user',content:'请以「'+(title||'这段灵感')+'」为起点，写出一段承接的新情节（120~220字），顺势打开新的故事可能，保持文风和人物一致：\n\n'+content}])
+  callAI([{role:'system',content:sys},{role:'user',content:'请以「'+(title||'这段灵感')+'」为起点，写出一段承接的新情节（120~220字），顺势打开新的故事可能，保持文风和人物一致：\n\n'+content}], null, function(delta, full){ aiStatus(full.length>120?full.slice(0,120)+'…':full); })
     .then(function(txt){
       try{ if(typeof saveDraftNow==='function') saveDraftNow(); }catch(e){}   // 先保住当前编辑
       openEditor(null);                                                       // 打开一张新卡片
@@ -8474,7 +8589,7 @@ function aiComplete(){
   user+='\n请按用户的风格补完这张卡片。严格按以下格式输出（不要加额外解释）：\n标题：xxx\n正文：xxx\n标签：xxx,xxx';
   aiBusy=true;
   aiStatus('学习你的风格中…');
-  callAI([{role:'system',content:sys},{role:'user',content:user}], 1500).then(function(txt){
+  callAI([{role:'system',content:sys},{role:'user',content:user}], 1500, function(delta, full){ aiStatus(full.length>120?full.slice(0,120)+'…':full); }).then(function(txt){
     var mT=txt.match(/标题[：:]\s*([^\n]+)/);
     var mC=txt.match(/正文[：:]\s*([\s\S]+?)(?=\n标签[：:]|$)/);
     var mG=txt.match(/标签[：:]\s*([^\n]+)/);
@@ -14063,7 +14178,11 @@ window.addEventListener('keydown', function(e){
       var sys='你是资深小说剧情分析师。下面是用户剧情脉络图的节点与关系清单，请输出结构化分析，使用简洁中文，分五节，每节 3-8 行：\n一、剧情梗概（把节点按时间/关系串成连贯故事概述）\n二、人物关系（主要人物与关系网）\n三、伏笔追踪（列出所有伏笔：埋设点、计划回收点、是否已回收，标出未回收的坑）\n四、逻辑与风险（节点间可能的矛盾、跳跃、遗漏）\n五、创作建议（2-3 条具体下一步建议）\n直接输出正文，不要客套开场。';
       relAiBtn.disabled=true;
       showToast('AI 正在理解脉络…', false);
-      callAI([{role:'system',content:sys},{role:'user',content:lines.join('\n')}], 2400).then(function(txt){
+      var relOut=document.getElementById('ai-rel-out');
+      var relModal=document.getElementById('ai-rel-modal');
+      if(relOut) relOut.textContent='';
+      if(relModal) relModal.classList.add('show');
+      callAI([{role:'system',content:sys},{role:'user',content:lines.join('\n')}], 2400, function(delta, full){ if(relOut) relOut.textContent=full; }).then(function(txt){
         showRelAI(txt);
       }).catch(function(e){
         if(e==='no-key') return;
@@ -14123,7 +14242,8 @@ window.addEventListener('keydown', function(e){
       var oldTxt=relAskRun.textContent;
       relAskRun.textContent='分析中…';
       showToast('AI 正在理解…', false);
-      callAI([{role:'system',content:sys},{role:'user',content:user}], 2200).then(function(txt){
+      var qOut=document.getElementById('ai-rel-out'); if(qOut) qOut.textContent='';
+      callAI([{role:'system',content:sys},{role:'user',content:user}], 2200, function(delta, full){ if(qOut) qOut.textContent=full; }).then(function(txt){
         if(writeMode){
           var ops=extractRelOps(txt);
           if(ops.length){
@@ -16195,6 +16315,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         <button type="button" class="wa-dock-btn" id="wa-dock-epub" title="导出整本为 EPUB 电子书（微信读书/Apple Books 可直接打开）">⬇ EPUB</button>
         <button type="button" class="wa-dock-btn" id="wa-dock-volexport" title="分卷导出：每卷一个 TXT，打成 ZIP">⬇ 分卷</button>
         <button type="button" class="wa-dock-btn" id="wa-dock-outline" title="把灵感卡里的情节/大纲卡一键转为章节">🎯 大纲转章</button>
+        <button type="button" class="wa-dock-btn" id="wa-dock-ai" title="章节 AI 助手：续写 / 润色 / 扩写 / 挑错，带人物伏笔上下文">✨ AI 助手</button>
       </div>
       <div class="wa-dock-label">联动</div>
       <div class="wa-dock-group">
@@ -16253,6 +16374,26 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
           <button type="button" class="btn ghost" id="wa-find-one">替换第一个</button>
           <button type="button" class="btn primary" id="wa-find-do">全部替换</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="wa-ai-mask" class="wa-pick-mask">
+    <div class="wa-pick-panel" style="max-width:680px">
+      <div class="wa-pick-head"><span>✨ 章节 AI 助手</span><span class="x" id="wa-ai-close" title="关闭">✕</span></div>
+      <div class="wa-ai-body">
+        <div class="wa-ai-actions">
+          <button type="button" class="wa-dock-btn wa-ai-btn" data-act="continue">✍ 续写</button>
+          <button type="button" class="wa-dock-btn wa-ai-btn" data-act="polish">🪄 润色</button>
+          <button type="button" class="wa-dock-btn wa-ai-btn" data-act="expand">🌱 扩写</button>
+          <button type="button" class="wa-dock-btn wa-ai-btn" data-act="review">🔍 挑错 / 建议</button>
+        </div>
+        <p class="hint" style="margin:4px 0 8px">自动带上当前章节正文与本册人物 / 伏笔 / 设定卡作为背景；润色、扩写优先作用于你选中的文字。生成结果先出现在下方，确认后再应用到正文。</p>
+        <div id="wa-ai-status" class="wa-ai-status"></div>
+        <div id="wa-ai-out" class="wa-ai-out"></div>
+        <div class="wa-ai-foot">
+          <button type="button" class="btn ghost" id="wa-ai-copy">复制结果</button>
+          <button type="button" class="btn primary" id="wa-ai-apply">应用到正文</button>
         </div>
       </div>
     </div>
@@ -16381,6 +16522,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       WB.cur = cur;
       WB.curChap = curChap;
       WB._updatedAt = Number(snap.updatedAt)||0;
+      wbEnsureSel();
       wbSave();
     } finally { WB._applying = false; }
     try{ renderBookSel(); renderTree(); renderEditor(); renderSide(); }catch(e){}
@@ -16389,7 +16531,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   };
   /* 写作台整体刷新：快照/备份/云端恢复后由主脚本 __writeRefresh 调用，重建书册选择/目录/正文/侧栏 */
   window.__writeRefresh = function(){
-    try{ renderBookSel(); renderTree(); renderEditor(); renderSide(); }catch(e){}
+    try{ if(wbEnsureSel()) wbSave(); renderBookSel(); renderTree(); renderEditor(); renderSide(); }catch(e){}
     try{ updateStatus(WB.books.length?('共 '+WB.books.length+' 部作品'):''); }catch(e){}
   };
   /* 逐章合并（局域网/云端增量拉取用）：同 id 章节比 updatedAt 取新，双方独有章节都保留；
@@ -16433,6 +16575,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     });
     if(changed){
       WB._updatedAt=Math.max(lAt,rAt,WB._updatedAt||0);
+      wbEnsureSel();
       wbSave();
       try{ renderBookSel(); renderTree(); renderEditor(); renderSide(); }catch(e){}
       try{ updateStatus('已合并：新增 '+nNew+' 章 · 更新 '+nChap+' 章'+(nVol?(' · 补卷 '+nVol):'')); }catch(e){}
@@ -16442,7 +16585,18 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   };
   function wbUid(){ return 'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
   function wbBook(id){ for(var i=0;i<WB.books.length;i++) if(WB.books[i].id===id) return WB.books[i]; return null; }
-  function wbCur(){ return wbBook(WB.cur); }
+  /* 选择态自愈：cur/curChap 指向失效（含云端下发 null）时回退到第一本书/第一章，避免"有作品却整页空态" */
+  function wbEnsureSel(){
+    if(!Array.isArray(WB.books)) WB.books=[];
+    var changed=false;
+    if(!WB.books.length){ if(WB.cur||WB.curChap){changed=true;} WB.cur=null; WB.curChap=null; return changed; }
+    var b=wbBook(WB.cur);
+    if(!b){ WB.cur=WB.books[0].id; b=WB.books[0]; changed=true; }
+    var chaps=b.chaps||[];
+    if(!wbChap(b, WB.curChap)){ WB.curChap=chaps.length?chaps[0].id:null; changed=true; }
+    return changed;
+  }
+  function wbCur(){ return wbBook(WB.cur) || (WB.books[0]||null); }
   function wbVol(b,id){ for(var i=0;i<(b.vols||[]).length;i++) if(b.vols[i].id===id) return b.vols[i]; return null; }
   function wbChap(b,id){ for(var i=0;i<(b.chaps||[]).length;i++) if(b.chaps[i].id===id) return b.chaps[i]; return null; }
   function wbCurChap(){ var b=wbCur(); if(!b) return null; return wbChap(b, WB.curChap); }
@@ -16935,6 +17089,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   function openWrite(){
     app.classList.remove('wa-hidden');
     var dt=$('dock-toggle'); if(dt) dt.style.display='none';
+    if(wbEnsureSel()) wbSave();
     renderBookSel(); renderTree(); renderEditor(); renderSide();
     updateStatus(WB.books.length?('共 '+WB.books.length+' 部作品'):'');
   }
@@ -18293,6 +18448,116 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   $('wa-dock-lib').addEventListener('click', wbLib);
   $('wa-dock-people').addEventListener('click', wbPeopleStat);
   $('wa-dock-search').addEventListener('click', wbSearch);
+
+  /* ---------- 章节 AI 助手 ---------- */
+  var waAiBusy=false, waAiLast={act:'', text:''};
+  function waAiSetStatus(msg, err){
+    var el=$('wa-ai-status'); if(!el) return;
+    el.textContent=msg||''; el.className='wa-ai-status'+(err?' err':'');
+  }
+  function waAiSelectionText(){
+    var sel=window.getSelection();
+    if(sel && sel.rangeCount && chapBody.contains(sel.commonAncestorContainer)){
+      var t=sel.toString(); if(t && t.trim()) return t;
+    }
+    return '';
+  }
+  function waAiContext(){
+    var c=wbCurChap(); var body=wbHtmlToContent();
+    var ideas=window.__wbIdeas||[];
+    var ref=ideas.filter(function(cc){
+      var cat=cc.category||'', txt=(cc.title||'')+' '+(cc.content||'');
+      return /人物|伏笔|场景|设定|关系/.test(cat) || /人物|伏笔/.test(txt);
+    }).slice(0,12);
+    var refText=ref.map(function(cc){
+      return '【'+(cc.category||'卡')+'】'+(cc.title||'')+'：'+String(cc.content||'').slice(0,120);
+    }).join('\n');
+    return { body:body, ref:refText, chapTitle:c?(c.title||''):'' };
+  }
+  function waAiRun(act){
+    if(waAiBusy) return;
+    var probe=window.__aiProbe;
+    if(!probe || typeof probe.callAI!=='function'){ waAiSetStatus('AI 模块未就绪，请刷新页面', true); return; }
+    var ctx=waAiContext();
+    if(!ctx.body.trim() && act!=='continue'){ waAiSetStatus('本章还没有正文，先写一段再让 AI 动手', true); return; }
+    var sel=waAiSelectionText();
+    var target=sel||ctx.body;
+    var sys='你是资深小说创作助手，擅长长篇小说的续写、润色、扩写与一致性检查。语言贴合中文小说叙述习惯，只输出结果，不要寒暄、不要解释你的操作步骤、不要加标题或引号包裹全文。';
+    var user='章节标题：'+(ctx.chapTitle||'(无)')+'\n';
+    if(ctx.ref) user+='\n=== 本册人物/伏笔/设定卡（供保持一致，不要照抄）===\n'+ctx.ref+'\n';
+    user+='\n=== 当前正文'+(sel?'（选中部分）':'（整章）')+'===\n'+target+'\n\n';
+    var maxTok=1200;
+    if(act==='continue'){ user+='请顺着上面的结尾继续往下写一段连贯情节（200~350字），自然衔接、保持文风和人物语气一致，只输出续写内容。'; }
+    else if(act==='polish'){ user+='请润色上面的文字，让语感更自然、表达更精炼，不改变原意与关键信息，直接输出润色后的完整内容。'; }
+    else if(act==='expand'){ user+='请把上面的文字扩写得更丰满（250~400字），补充细节、氛围与画面感，不改变原意，直接输出扩写后的完整内容。'; }
+    else if(act==='review'){ maxTok=1800; user+='请站在编辑角度检查这段正文：是否有人设/前后矛盾、伏笔遗漏、逻辑或时间线漏洞、节奏拖沓或表述不清；按「问题—建议」分条列出，没问题的方面一句话带过，不要改写正文。'; }
+    waAiBusy=true; waAiSetStatus('生成中…');
+    var out=$('wa-ai-out'); if(out) out.textContent='';
+    var applyBtn=$('wa-ai-apply');
+    probe.callAI([{role:'system',content:sys},{role:'user',content:user}], maxTok, function(delta, full){
+      if(out) out.textContent=full;
+    }).then(function(txt){
+      waAiBusy=false;
+      waAiLast={act:act, text:txt};
+      if(out) out.textContent=txt;
+      if(applyBtn) applyBtn.style.display = act==='review' ? 'none' : '';
+      waAiSetStatus(act==='review'?'✓ 建议已生成，可复制参考':'✓ 已生成，确认后点「应用到正文」');
+    }).catch(function(e){
+      waAiBusy=false;
+      if(e==='no-key'){ try{ if(probe.openAiModal) probe.openAiModal(); }catch(_){} waAiSetStatus('请先在 AI 设置里配置密钥', true); }
+      else waAiSetStatus('出错了：'+(e&&e.message?e.message:e), true);
+    });
+  }
+  function waAiApply(){
+    if(!waAiLast.text) return;
+    var act=waAiLast.act, txt=waAiLast.text;
+    var sel=waAiSelectionText();
+    if(act==='continue'){
+      var cur=wbHtmlToContent();
+      var next=(cur?cur.replace(/\s+$/,''):'')+(cur?'\n':'')+txt;
+      chapBody.innerHTML=wbContentToHtml(next);
+    } else if(act==='polish'||act==='expand'){
+      if(sel){
+        var s=window.getSelection(), r=s.rangeCount?s.getRangeAt(0):null;
+        if(r && chapBody.contains(r.commonAncestorContainer)){
+          var tn=document.createTextNode(txt);
+          r.deleteContents(); r.insertNode(tn); s.removeAllRanges();
+        } else {
+          chapBody.innerHTML=wbContentToHtml(txt);
+        }
+      } else {
+        chapBody.innerHTML=wbContentToHtml(txt);
+      }
+    }
+    saveCurChap();
+    wbToast('已应用到正文');
+    waAiClose();
+  }
+  function waAiClose(){ var m=$('wa-ai-mask'); if(m) m.classList.remove('show'); }
+  function waAiOpen(){
+    if(!wbCurChap()){ wbToast('先打开一个章节再用 AI 助手'); return; }
+    waAiLast={act:'', text:''};
+    var out=$('wa-ai-out'); if(out) out.textContent='';
+    waAiSetStatus('选择一个动作开始；润色 / 扩写可先在正文里选中要处理的段落。');
+    var m=$('wa-ai-mask'); if(m) m.classList.add('show');
+  }
+  $('wa-dock-ai').addEventListener('click', waAiOpen);
+  Array.prototype.forEach.call(document.querySelectorAll('.wa-ai-btn'), function(btn){
+    btn.addEventListener('click', function(){ waAiRun(btn.getAttribute('data-act')); });
+  });
+  $('wa-ai-close').addEventListener('click', waAiClose);
+  $('wa-ai-apply').addEventListener('click', waAiApply);
+  $('wa-ai-copy').addEventListener('click', function(){
+    if(!waAiLast.text){ wbToast('暂无可复制内容'); return; }
+    var done=function(){ wbToast('已复制到剪贴板'); };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(waAiLast.text).then(done, function(){ wbToast('复制失败，可手动选中复制'); });
+    } else {
+      var ta=document.createElement('textarea'); ta.value=waAiLast.text; document.body.appendChild(ta); ta.select();
+      try{ document.execCommand('copy'); done(); }catch(_){ wbToast('复制失败，可手动选中复制'); }
+      document.body.removeChild(ta);
+    }
+  });
 })();
 </script>
 <style>
