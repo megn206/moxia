@@ -4766,6 +4766,14 @@ function tlBase(){ try{ return JSON.parse(localStorage.getItem(TL_BASE_KEY)||'nu
 function setTLBase(data, updatedAt){ try{ localStorage.setItem(TL_BASE_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }catch(e){} }
 function tlSyncDirty(){ try{ return localStorage.getItem(TL_DIRTY_KEY)==='1'; }catch(e){ return false; } }
 function setTLSyncDirty(v){ try{ localStorage.setItem(TL_DIRTY_KEY, v?'1':'0'); }catch(e){} }
+/* 时间线内容兜底：当前轨道/顺序与基线不一致也算有改动 */
+function tlDiffersFromBase(){
+  try{
+    var now = tlSnap(), base = tlBase();
+    if (!base || !base.data) return false;
+    return JSON.stringify(now) !== JSON.stringify(base.data);
+  }catch(e){ return false; }
+}
 function tlSnap(){
   var tracks=null, order=null;
   try{ tracks=JSON.parse(localStorage.getItem(TL_TRACKS_KEY)||'null'); }catch(e){}
@@ -4872,6 +4880,32 @@ function markWbDirty(){
 }
 window.__wbMarkDirty = markWbDirty;
 window.__wbDirtyNow = function(){ return wbSyncDirty(); };
+/* 内容兜底：不只看脏标记，当前书册与已存基线序列化不一致也算有改动，避免脏标记被清/异常丢失后本地改动永远推不上云 */
+function wbDiffersFromBase(){
+  try{
+    if (typeof window.__wbGet!=='function') return false;
+    var wbInfo = window.__wbGet();
+    if (!wbInfo || !wbInfo.data) return false;
+    var base = wbSyncBase();
+    if (!base || !base.data) return false;
+    var baseWb = (base.data && base.data.data) ? base.data.data : base.data;
+    function _norm(o){
+      o = JSON.parse(JSON.stringify(o||{}));
+      delete o._applying;
+      function _sortChaps(b){ if(b && Array.isArray(b.chaps)) b.chaps.sort(function(a,x){return String(a.id)<String(x.id)?-1:1;}); if(b && Array.isArray(b.vols)) b.vols.sort(function(a,x){return String(a.id)<String(x.id)?-1:1;}); }
+      if (Array.isArray(o.books)){ o.books.forEach(_sortChaps); o.books.sort(function(a,x){return String(a.id)<String(x.id)?-1:1;}); }
+      return o;
+    }
+    return JSON.stringify(_norm(wbInfo.data)) !== JSON.stringify(_norm(baseWb||{}));
+  }catch(e){ return false; }
+}
+/* 清掉与基线内容一致的残留脏标记：避免历史虚脏一直挡住他端新内容的拉取 */
+function clearStaleWbTlDirty(){
+  try{
+    if (typeof window.__wbGet==='function' && wbSyncBase() && !wbDiffersFromBase()) setWbSyncDirty(false);
+    if (tlBase() && !tlDiffersFromBase()) setTLSyncDirty(false);
+  }catch(e){}
+}
 function needCrypto(){ if (!window.IdeaCrypto) throw new Error('缺少加密组件'); }
 /* 双向修改冲突备份：本地有未推改动、云端又有更新版本时，把云端版本留档，避免被本地覆盖后无处找回 */
 var CONFLICT_KEY = 'moxia-conflicts';
@@ -5292,7 +5326,7 @@ function cloudPush(){
       var wbInfo = window.__wbGet();
       var wbNoBase = !wbSyncBase();
       var wbLocalHas = wbInfo && wbInfo.data && Array.isArray(wbInfo.data.books) && wbInfo.data.books.length>0;
-      if (wbInfo && (wbSyncDirty() || (wbNoBase && wbLocalHas))){
+      if (wbInfo && (wbSyncDirty() || wbDiffersFromBase() || (wbNoBase && wbLocalHas))){
         pushedWbSnap = { data: wbInfo.data, updatedAt: Date.now() };
         rows.push({ id: WB_ID,
           data: IdeaCrypto.encStr(JSON.stringify(pushedWbSnap), c.token),
@@ -5304,7 +5338,7 @@ function cloudPush(){
   var pushedTlSnap = null;
   try{
     var tlNow = tlSnap();
-    if (tlNow.tracks && (tlSyncDirty() || (!tlBase() && tlHasContent(tlNow.tracks)))){
+    if (tlNow.tracks && (tlSyncDirty() || tlDiffersFromBase() || (!tlBase() && tlHasContent(tlNow.tracks)))){
       pushedTlSnap = tlNow;
       rows.push({ id: TL_ID,
         data: IdeaCrypto.encStr(JSON.stringify(pushedTlSnap), c.token),
@@ -5474,6 +5508,7 @@ function runSync(auto){
   try {
     diffDirty();
     diffMeta();
+    clearStaleWbTlDirty();
     chain = cloudPull().then(function(st1){
       if (st1){ finalStat.got += st1.got; finalStat.del += st1.del; finalStat.add += st1.add; finalStat.upd += st1.upd; finalStat.conflicts += st1.conflicts||0; }
       diffDirty();
@@ -7805,12 +7840,18 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
     else { setTimeout(function(){ runSync(true); }, 800); }   // 启动后先让界面可交互，再静默全量对账
   }
   setInterval(function(){
-    if (document.hidden || !cfg() || syncing || sleeping) return;   // 智能休眠中：交给心跳
+    if (document.hidden || !cfg() || syncing) return;
     var d = jget(DIRTY_KEY), m = jget(DEL_KEY);
     var hasLocal = false;
     for (var k in d){ if (d[k]===1){ hasLocal = true; break; } }
     if (!hasLocal){ for (var k2 in m){ if (m[k2]){ hasLocal = true; break; } } }
-    if (!hasLocal && !metaDirty() && Date.now()-lastSyncAt < 25000) return;  // 无改动且刚同步过：跳过
+    // 写作台书册 / 脉络时间线 / 分类设置的未推改动同样算本机改动，否则只写小说时轮询会跳过、推不上云
+    if (!hasLocal && metaDirty()) hasLocal = true;
+    if (!hasLocal && wbSyncDirty()) hasLocal = true;
+    if (!hasLocal && tlSyncDirty()) hasLocal = true;
+    if (hasLocal){ sleeping = false; idleHits = 0; }   // 有改动：唤醒智能休眠
+    if (!hasLocal && sleeping) return;                  // 无改动且休眠中：交给心跳
+    if (!hasLocal && Date.now()-lastSyncAt < 25000) return;  // 无改动且刚同步过：跳过
     runSync(true);
   }, 12000);
   // 智能休眠心跳：每 10 分钟只轻量拉一次云端，检测他端有没有新数据（有则自动唤醒）
