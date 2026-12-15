@@ -4885,7 +4885,7 @@ function conflictBackup(id, localCard, remoteCard){
 }
 function conflictCount(){ try{ return JSON.parse(localStorage.getItem(CONFLICT_KEY)||'[]').length; }catch(e){ return 0; } }
 function conflictList(){ try{ return JSON.parse(localStorage.getItem(CONFLICT_KEY)||'[]'); }catch(e){ return []; } }
-function cloudMergeRows(rows, offsetMs){
+function cloudMergeRows(rows, offsetMs, full){
   offsetMs = Number(offsetMs)||0;   // 本机与服务器时钟偏差（server-local）：云端时间戳换算到本机时钟用
   var c = cfg(), d = jget(DIRTY_KEY), map = {}, mx = Number(c.cursor)||0, dataFails = 0, dataGot = 0, delGot = 0, addGot = 0, updGot = 0, conflicts = 0;
   cards.forEach(function(x){ map[x.id] = x; });
@@ -4984,6 +4984,8 @@ function cloudMergeRows(rows, offsetMs){
     }
     if (i < list.length) return new Promise(function(resolve){ setTimeout(resolve, 0); }).then(nextBatch);
     cards = Object.keys(map).map(function(k){ return map[k]; });
+    var liveIds = {}; cards.forEach(function(x){ liveIds[x.id]=1; });
+    for (var gId in d){ if (!liveIds[gId]) delete d[gId]; }   // 清掉本地已不存在的幽灵待推标记，避免脏表无限膨胀、冗余重复推送
     if (typeof cardIndexDirty==='function') cardIndexDirty();
     if (normalizeCardCats()){ if (typeof diffDirty==='function') diffDirty(); }
     ensureCatsFromCards();
@@ -4992,6 +4994,13 @@ function cloudMergeRows(rows, offsetMs){
     return { add: addGot, upd: updGot, del: delGot, fails: dataFails, got: dataGot, conflicts: conflicts };
   }
   return nextBatch();
+}
+/* 全量对账拉完后调用：本地存在、但本次云端全集里没有的卡补标脏，下一轮推送补上云。
+   仅在全量模式（云端 id 集合完整）时使用，避免备份/导入/恢复进入的卡漏推；增量模式不调用。 */
+function markMissingDirty(cloudIds){
+  var d = jget(DIRTY_KEY);
+  cards.forEach(function(x){ if (!cloudIds[x.id]) d[x.id] = 1; });
+  jset(DIRTY_KEY, d);
 }
 /* ---------- 腾讯云开发 CloudBase 适配层（国内直连后端，backend='cb'） ---------- */
 var cbApp = null, cbDB = null, cbAuthed = false, cbEnv = null, cbClock = 0, cbClockAt = 0;
@@ -5103,6 +5112,7 @@ function cbPull(){
   var c = cfg();
   var stat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var full = !c.lastFull || (Date.now() - Number(c.lastFull) > 300000);   // 每 5 分钟全量对账一次
+  var cloudIds = {};   // 全量模式累积云端全集，拉完后据此补标本地独有卡
   return cbInit().then(function(){
     var _ = cbDB.command, coll = cbDB.collection('idea_cards');
     var limit = 500;
@@ -5119,14 +5129,15 @@ function cbPull(){
         q = q.limit(limit);
         return cbTimeout(q.get(), 20000, 'pull').then(function(res){
           var rows = (res && res.data) ? res.data : [];
+          rows.forEach(function(doc){ cloudIds[doc._id]=1; });
           return cloudMergeRows(rows.map(function(doc){
             return { id: doc._id, data: doc.data==null ? null : String(doc.data), updated: doc.updated, deleted: doc.deleted };
-          }), offsetMs).then(function(s){
+          }), offsetMs, full).then(function(s){
             stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
             try { setMode('sync', '同步中 · 已拉 ' + stat.got); } catch(e0) {}
             if (rows.length >= limit) return page(offset + rows.length);
             if (stat.fails>0 && stat.got===0) throw new Error(cbErrMsg('auth'));
-            var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); }
+            var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
             return stat;
           });
         }, function(e){ throw new Error(cbErrMsg(e)); });
@@ -5209,6 +5220,7 @@ function cloudPull(){
   var stat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var offsetMs = 0;
   var off = 0;   // 累积偏移：Supabase 分页必须带 offset，否则每页重复返回前 500 行导致漏拉
+  var cloudIds = {};   // 全量模式累积云端全集，拉完后据此补标本地独有卡
   function page(){
     var cur = Number(cfg().cursor)||0;
     var url = base+'&offset='+off;
@@ -5223,12 +5235,13 @@ function cloudPull(){
       }catch(e){}
       return r.json();
     }).then(function(rows){
-      return Promise.resolve(cloudMergeRows(rows, offsetMs)).then(function(s){
+      (rows||[]).forEach(function(x){ cloudIds[x.id]=1; });
+      return Promise.resolve(cloudMergeRows(rows, offsetMs, full)).then(function(s){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
       off += (rows||[]).length;
       if ((rows||[]).length>=500) return page();
       if (stat.fails>0 && stat.got===0) throw new Error('auth');
-      var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); }
+      var c3 = cfg(); if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
       return stat;
       });
     });
