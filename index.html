@@ -5001,8 +5001,9 @@ function conflictBackup(id, localCard, remoteCard){
 }
 function conflictCount(){ try{ return JSON.parse(localStorage.getItem(CONFLICT_KEY)||'[]').length; }catch(e){ return 0; } }
 function conflictList(){ try{ return JSON.parse(localStorage.getItem(CONFLICT_KEY)||'[]'); }catch(e){ return []; } }
-function cloudMergeRows(rows, offsetMs, full){
+function cloudMergeRows(rows, offsetMs, full, fresh){
   offsetMs = Number(offsetMs)||0;   // 本机与服务器时钟偏差（server-local）：云端时间戳换算到本机时钟用
+  fresh = !!fresh;
   var c = cfg(), d = jget(DIRTY_KEY), map = {}, mx = Number(c.cursor)||0, dataFails = 0, dataGot = 0, delGot = 0, addGot = 0, updGot = 0, conflicts = 0;
   cards.forEach(function(x){ map[x.id] = x; });
   var i = 0, list = rows||[];
@@ -5284,7 +5285,7 @@ function cloudPull(){
     return ghFetchAll(c, full, fresh, Number(c.cursor)||0).then(function(res){
       var rows = res.rows||[], offsetMs = res.serverTimeMs||0, cloudIds = {};
       rows.forEach(function(x){ cloudIds[x.id]=1; });
-      return cloudMergeRows(rows, offsetMs, full).then(function(s){
+      return cloudMergeRows(rows, offsetMs, full, fresh).then(function(s){
         stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
         if (stat.fails>0 && stat.got===0){
           var _dc = cfg() || {}, _tok = String(_dc.token || '');
@@ -5322,7 +5323,7 @@ function cloudPull(){
     }).then(function(rows){
       (rows||[]).forEach(function(x){ cloudIds[x.id]=1; });
       if (!full && (rows||[]).length>=500) boundaryFull = true;   // 增量边界满页：可能有新行挤入同时间戳区段
-      return Promise.resolve(cloudMergeRows(rows, offsetMs, full)).then(function(s){
+      return Promise.resolve(cloudMergeRows(rows, offsetMs, full, fresh)).then(function(s){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
       off += (rows||[]).length;
       if ((rows||[]).length>=500) return page();
@@ -5349,7 +5350,7 @@ function cloudPull(){
       if (!r.ok) throw new Error('http '+r.status);
       return r.json();
     }).then(function(rows){
-      return cloudMergeRows(rows, offsetMs, full);
+      return cloudMergeRows(rows, offsetMs, full, fresh);
     }).then(function(s){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
       return stat;
