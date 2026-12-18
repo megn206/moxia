@@ -4560,7 +4560,7 @@ function cfg(){
         if (String(c.server).indexOf('yudhxvbrcpyudthhnjwv') >= 0){
           c.server = 'https://zmpvcrymeixwnzazukav.supabase.co';
           c.key = 'sb_publishable_b4piSfBmufG06vsuYFLL7Q_cofttU4A';
-          try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch(e){}
+          safeSet(CFG_KEY, JSON.stringify(c));
         }
         return c;
       }
@@ -4575,7 +4575,7 @@ function cfg(){
   catch(e){ return null; }   // 历史局域网配置自动失效，回到本地模式
 }
 function setCfg(c){
-  try { c ? localStorage.setItem(CFG_KEY, JSON.stringify(c)) : localStorage.removeItem(CFG_KEY); } catch(e){}
+  if (c) safeSet(CFG_KEY, JSON.stringify(c)); else { try{ localStorage.removeItem(CFG_KEY); }catch(e){} }
   renderPauseBtn();
 }
 function isPaused(){ var c = cfg(); return !!(c && c.paused); }
@@ -4599,7 +4599,7 @@ function renderPauseBtn(){   // v146：暂停改成按钮，面板 + 顶栏两�
   if (st) st.textContent = !c ? '未配置云端' : (p ? '已暂停 · 改动仅存本机' : '同步运行中');
 }
 function jget(k){ try { return JSON.parse(localStorage.getItem(k)) || {}; } catch(e){ return {}; } }
-function jset(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+function jset(k,v){ safeSet(k, JSON.stringify(v)); }
 
 var snapshot = {};                 // id -> updatedAt，上次同步基线
 var syncing = false, syncTimer = null, lastErr = '';
@@ -4787,15 +4787,15 @@ function head(extra){
 /* ===== 分类/设置同步（走同一张同步表，特殊 id=__meta__ 端到端加密） ===== */
 var META_ID='__meta__', META_KEY=KEY+'-meta', META_DIRTY=KEY+'-meta-dirty';
 function metaBase(){ try{ return JSON.parse(localStorage.getItem(META_KEY)||'null'); }catch(e){ return null; } }
-function setMetaBase(data, updatedAt){ try{ localStorage.setItem(META_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }catch(e){} }
+function setMetaBase(data, updatedAt){ safeSet(META_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }
 function metaDirty(){ try{ return localStorage.getItem(META_DIRTY)==='1'; }catch(e){ return false; } }
-function setMetaDirty(v){ try{ localStorage.setItem(META_DIRTY, v?'1':'0'); }catch(e){} }
+function setMetaDirty(v){ safeSet(META_DIRTY, v?'1':'0'); }
 /* ===== 脉络时间线同步（特殊 id=__tl__，随同步一起上传轨道归属/顺序/当前轨道） ===== */
 var TL_ID='__tl__', TL_TRACKS_KEY='moxia-tl-tracks', TL_ORDER_KEY='moxia-tl-order', TL_BASE_KEY=KEY+'-tl-base', TL_DIRTY_KEY=KEY+'-tl-dirty';
 function tlBase(){ try{ return JSON.parse(localStorage.getItem(TL_BASE_KEY)||'null'); }catch(e){ return null; } }
-function setTLBase(data, updatedAt){ try{ localStorage.setItem(TL_BASE_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }catch(e){} }
+function setTLBase(data, updatedAt){ safeSet(TL_BASE_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }
 function tlSyncDirty(){ try{ return localStorage.getItem(TL_DIRTY_KEY)==='1'; }catch(e){ return false; } }
-function setTLSyncDirty(v){ try{ localStorage.setItem(TL_DIRTY_KEY, v?'1':'0'); }catch(e){} }
+function setTLSyncDirty(v){ safeSet(TL_DIRTY_KEY, v?'1':'0'); }
 /* 时间线内容兜底：当前轨道/顺序与基线不一致也算有改动 */
 function tlDiffersFromBase(){
   try{
@@ -4901,9 +4901,9 @@ function metaApply(snap, rowUpdated){
 /* ===== 写作台书册同步（WB 数据走同一张表，特殊 id=__wb__ 端到端加密，last-write-wins） ===== */
 var WB_ID='__wb__', WB_SYNC_KEY=KEY+'-wb-sync', WB_DIRTY_KEY=KEY+'-wb-dirty';
 function wbSyncBase(){ try{ return JSON.parse(localStorage.getItem(WB_SYNC_KEY)||'null'); }catch(e){ return null; } }
-function setWbSyncBase(data, updatedAt){ try{ localStorage.setItem(WB_SYNC_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }catch(e){} }
+function setWbSyncBase(data, updatedAt){ safeSet(WB_SYNC_KEY, JSON.stringify({data:data, updatedAt:updatedAt||0})); }
 function wbSyncDirty(){ try{ return localStorage.getItem(WB_DIRTY_KEY)==='1'; }catch(e){ return false; } }
-function setWbSyncDirty(v){ try{ localStorage.setItem(WB_DIRTY_KEY, v?'1':'0'); }catch(e){} }
+function setWbSyncDirty(v){ safeSet(WB_DIRTY_KEY, v?'1':'0'); }
 function markWbDirty(){
   try{ setWbSyncDirty(true); }catch(e){}
   if (typeof scheduleSync==='function'){ try{ scheduleSync(600); }catch(e){} }
@@ -5030,7 +5030,7 @@ function cloudMergeRows(rows, offsetMs, full){
                 conflictBackup(row.id, lc2, rcard); conflicts++;
               }
             }
-          }catch(e){}
+          }catch(e){ dataFails++; }
         }
         continue;
       }
@@ -5468,6 +5468,8 @@ function classifySyncErr(e, isCb){
   if (msg === 'auth') return 'auth';
   if (msg.indexOf('crypto|') === 0) return 'crypto';
   if (msg.indexOf('数据不是本工具加密') === 0 || msg.indexOf('口令不一致') >= 0) return 'crypto';
+  if (/http 429\b|http 413\b|http 507\b/i.test(msg)) return 'quota';
+  if (/too many requests|rate.?limit|quota|insufficient storage|capacity exceeded|storage limit/i.test(msg)) return 'quota';
   if (msg === 'timeout' || /timeout|aborted/i.test(msg)) return 'network';
   if (/Failed to fetch|NetworkError|load failed|CORS|network error/i.test(msg)) return 'network';
   return 'http';
@@ -5481,6 +5483,7 @@ function syncErrText(type, e, isCb){
       return '本机同步口令与云端不一致，或口令未保存成功：请两端填同一口令' + (_cd ? '（诊断：' + _cd + '）' : '');
     }
     case 'network': return '连不上云端或网络超时，稍后自动重试';
+    case 'quota': return '云端额度/容量或限流受限（' + String(msg).slice(0,80) + '），请稍后重试，或到云端后台查看用量';
     default: return isCb ? (cbErrMsg(e) || '云端返回异常') : ('云端返回异常：' + msg);
   }
 }
@@ -8404,6 +8407,15 @@ function aiModelName(){
   if(p==='custom') return '';
   return 'deepseek-chat';
 }
+function aiErrMsg(e){
+  var msg = (e && e.message) || (typeof e==='string' ? e : '');
+  if (!msg) return 'AI 调用失败';
+  if (/402|insufficient\s+(balance|credit|funds)|balance.*(exhaust|insufficient)|余额不足|欠费|no\s+credit/i.test(msg)) return 'AI 余额/额度不足，请充值或更换 API Key';
+  if (/429|too many requests|rate\s*limit|限流|请求过于频繁/i.test(msg)) return 'AI 接口限流，请稍后再试';
+  if (/413|payload\s*too\s*large|request\s*entity\s*too\s*large|内容过长|报文过大/i.test(msg)) return '提交内容过长，超出 AI 接口限制';
+  if (/507|insufficient\s+storage|存储不足/i.test(msg)) return 'AI 服务存储不足，暂时无法生成';
+  return msg;
+}
 function callAI(messages, maxTok, onToken){
   var p=aiProvider(), key=aiKey(), isLocal=p==='local', isCustom=p==='custom';
   if(!key && !isLocal && !isCustom){ openAiModal(); showToast('请先在 ⋯ → ✨ AI 设置 里填入 API Key', false); return Promise.reject('no-key'); }
@@ -8488,7 +8500,7 @@ function callClaude(messages, maxTok, key, onToken){
     return fetchNonStream('https://api.anthropic.com/v1/messages', hdrs, body, 'claude');
   });
 }
-try{ window.__aiProbe={ aiEndpoint:aiEndpoint, aiModelName:aiModelName, callAI:callAI, callClaude:callClaude, callOpenAICompat:callOpenAICompat, openAiModal:openAiModal }; }catch(e){}
+try{ window.__aiProbe={ aiEndpoint:aiEndpoint, aiModelName:aiModelName, callAI:callAI, callClaude:callClaude, callOpenAICompat:callOpenAICompat, openAiModal:openAiModal, aiErrMsg:aiErrMsg }; }catch(e){}
 function showRelAI(txt){
   var out=document.getElementById('ai-rel-out');
   if(!out) return;
@@ -8535,7 +8547,7 @@ function aiAction(kind){
     setTimeout(function(){ aiStatus(''); }, 2200);
   }).catch(function(e){
     if(e==='no-key'){ aiStatus('', false); }
-    else { aiStatus('出错了：'+(e&&e.message?e.message:e), true); setTimeout(function(){ aiStatus(''); }, 4000); }
+    else { aiStatus('出错了：'+(aiErrMsg(e)), true); setTimeout(function(){ aiStatus(''); }, 4000); }
   }).then(function(){ aiBusy=false; });
 }
 $('#ai-continue').addEventListener('click', function(){ aiAction('continue'); });
@@ -8559,7 +8571,7 @@ function aiJielong(){
     })
     .catch(function(e){
       if(e==='no-key'){ aiStatus('', false); showToast('先到 ✨AI 设置 里配置密钥', false); }
-      else { aiStatus('出错了：'+(e&&e.message?e.message:e), true); setTimeout(function(){ aiStatus(''); }, 4000); }
+      else { aiStatus('出错了：'+(aiErrMsg(e)), true); setTimeout(function(){ aiStatus(''); }, 4000); }
     })
     .then(function(){ aiBusy=false; });
 }
@@ -8600,7 +8612,7 @@ function aiComplete(){
     aiStatus('✓ 已按你的习惯补完');
     setTimeout(function(){ aiStatus(''); }, 2600);
   }).catch(function(e){
-    if(e!=='no-key'){ aiStatus('出错了：'+(e&&e.message?e.message:e), true); setTimeout(function(){ aiStatus(''); }, 4500); }
+    if(e!=='no-key'){ aiStatus('出错了：'+(aiErrMsg(e)), true); setTimeout(function(){ aiStatus(''); }, 4500); }
   }).then(function(){ aiBusy=false; });
 }
 $('#ai-complete').addEventListener('click', aiComplete);
@@ -9451,7 +9463,7 @@ $('#btn-sync-save').addEventListener('click', function(){
     && old.room===room && old.token===t;
   var keep = {};
   if (wasSame && old){ keep.cursor = old.cursor; keep.lastFull = old.lastFull; keep.paused = old.paused; }
-  if (targetChanged){ try{ localStorage.setItem(DEL_KEY, '{}'); }catch(e){} }   // 换后端/房间：清旧墓碑，避免在新后端误删他端卡片
+  if (targetChanged){ safeSet(DEL_KEY, '{}'); }   // 换后端/房间：清旧墓碑，避免在新后端误删他端卡片
   var keepAuto = (old && old.auto === false) ? false : true;
   var nc = { mode:'cloud', backend:bk, room:room, token:t, cursor: keep.cursor||0, lastFull: keep.lastFull||0,
              paused: !!keep.paused, auto: keepAuto };
@@ -14186,7 +14198,7 @@ window.addEventListener('keydown', function(e){
         showRelAI(txt);
       }).catch(function(e){
         if(e==='no-key') return;
-        showToast('AI 理解失败：'+(e.message||e), true);
+        showToast('AI 理解失败：'+aiErrMsg(e), true);
       }).finally(function(){
         relAiBtn.disabled=false;
       });
@@ -14259,7 +14271,7 @@ window.addEventListener('keydown', function(e){
         showRelAI(txt);
       }).catch(function(e){
         if(e==='no-key') return;
-        showToast('AI 理解失败：'+(e.message||e), true);
+        showToast('AI 理解失败：'+aiErrMsg(e), true);
       }).finally(function(){
         relAskRun.disabled=false;
         relAskRun.textContent=oldTxt;
@@ -18505,7 +18517,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     }).catch(function(e){
       waAiBusy=false;
       if(e==='no-key'){ try{ if(probe.openAiModal) probe.openAiModal(); }catch(_){} waAiSetStatus('请先在 AI 设置里配置密钥', true); }
-      else waAiSetStatus('出错了：'+(e&&e.message?e.message:e), true);
+      else waAiSetStatus('出错了：'+probe.aiErrMsg(e), true);
     });
   }
   function waAiApply(){
