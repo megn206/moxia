@@ -4654,6 +4654,8 @@ function jset(k,v){ safeSet(k, JSON.stringify(v)); }
 
 var snapshot = {};                 // id -> updatedAt，上次同步基线
 var syncing = false, syncTimer = null, lastErr = '';
+var syncLastAct = 0;               // 最近一次同步请求进展时间戳（看门狗空闲判定用）
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 var cloudMax = 0;                  // 已知云端最新时间（时钟偏差保护基线）
 var lastSig = '';                  // 上次渲染签名：数据没变不重绘，消除周期闪屏
 function nowStamp(){
@@ -4827,8 +4829,8 @@ function fetchT(url, opts, ms){
   var ctrl = new AbortController();
   opts.signal = ctrl.signal;
   var timer = setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, ms||20000);
-  return fetch(url, opts).then(function(r){ clearTimeout(timer); return r; },
-    function(e){ clearTimeout(timer); throw (e && e.name==='AbortError') ? new Error('timeout') : e; });
+  return fetch(url, opts).then(function(r){ clearTimeout(timer); syncLastAct = Date.now(); return r; },
+    function(e){ clearTimeout(timer); syncLastAct = Date.now(); throw (e && e.name==='AbortError') ? new Error('timeout') : e; });
 }
 function head(extra){
   var c = cfg() || {};
@@ -5138,11 +5140,12 @@ function ghApi(c, path, opts){
   var url = 'https://api.github.com/repos/'+repo+'/contents/'+path;
   var headers = Object.assign({ 'Authorization':'token '+token, 'Accept':'application/vnd.github+json', 'content-type':'application/json' }, opts.headers||{});
   return fetchT(url, Object.assign({ headers:headers, cache:'no-store' }, opts), opts.ms||25000).then(function(r){
+    syncLastAct = Date.now();
     if(r.status===401||r.status===403){ var ea=new Error('auth'); ea.status=r.status; throw ea; }
     if(r.status===404){ var e=new Error('http 404'); e.notFound=true; e.status=r.status; throw e; }
     if(!r.ok){ return r.text().then(function(t){ var er=new Error('http '+r.status+' · ['+path+'] '+String(t||'').slice(0,160)); er.status=r.status; throw er; }); }
     return r.json();
-  });
+  }, function(e){ syncLastAct = Date.now(); throw e; });
 }
 function ghP(c, name){ return 'moxia/'+encodeURIComponent(c.room)+'/'+name; }
 function ghDecode(j){
@@ -5183,24 +5186,27 @@ function ghFetchAll(c, full, fresh, cursor){
 /* 推送一批加密行，逐条落文件后回写 meta 清单 */
 function ghPushRows(c, rows){
   var metaSha = null, meta = { records:{} };
-  // 单条记录写入：409（sha 与仓内不一致）时重新取一次最新 sha 再写，仅重试一次，规避并发/陈旧缓存导致的冲突
-  function putRecord(row, retry){
+  var MAX_RETRY = 3;   // 409（sha 与仓内不一致）最多重试 3 次，间隔 300/600/900ms 递增，规避并发/陈旧缓存导致的偶发冲突
+  // 单条记录写入：409 时重新取最新 sha 再写，退避后自愈
+  function putRecord(row, attempts){
+    attempts = attempts||0;
     var path = ghP(c,'records/'+encodeURIComponent(row.id));
     return ghGetSha(c, path).then(function(sha){
       var body = { message:'push '+row.id, content: ghEncode(JSON.stringify(row)) };
       if(sha) body.sha=sha;
-      return ghApi(c, path, { method:'PUT', body:JSON.stringify(body) }).catch(function(e){
-        if(e.status===409 && !retry) return putRecord(row, true);
+      return ghApi(c, path, { method:'PUT', body:JSON.stringify(body) }).catch(async function(e){
+        if(e.status===409 && attempts<MAX_RETRY){ await sleep(300*(attempts+1)); return putRecord(row, attempts+1); }
         throw e;
       });
     });
   }
-  function delRecord(row, retry){
+  function delRecord(row, attempts){
+    attempts = attempts||0;
     var path = ghP(c,'records/'+encodeURIComponent(row.id));
     return ghGetSha(c, path).then(function(sha){
       if(!sha) return;
-      return ghApi(c, path, { method:'DELETE', body:JSON.stringify({ message:'del '+row.id, sha:sha }) }).catch(function(e){
-        if(e.status===409 && !retry) return delRecord(row, true);
+      return ghApi(c, path, { method:'DELETE', body:JSON.stringify({ message:'del '+row.id, sha:sha }) }).catch(async function(e){
+        if(e.status===409 && attempts<MAX_RETRY){ await sleep(300*(attempts+1)); return delRecord(row, attempts+1); }
         throw e;
       });
     });
@@ -5211,22 +5217,23 @@ function ghPushRows(c, rows){
     var chain = Promise.resolve();
     rows.forEach(function(row){
       chain = chain.then(function(){
-        return Number(row.deleted)===1 ? delRecord(row,false) : putRecord(row,false);
+        return Number(row.deleted)===1 ? delRecord(row,0) : putRecord(row,0);
       }).then(function(){ meta.records[row.id] = { updated:Number(row.updated)||0, deleted:Number(row.deleted)||0 }; });
     });
     return chain;
   }).then(function(){
-    // 清单最后整体回写：文件内容是清单 JSON，需 base64 编码进 content；409 时重新取清单最新 sha 再写一次
-    function putMeta(sha, retry){
+    // 清单最后整体回写：文件内容是清单 JSON，需 base64 编码进 content；409 时重新取清单最新 sha 再写，退避重试
+    function putMeta(sha, attempts){
+      attempts = attempts||0;
       var metaContent = JSON.stringify({ records:meta.records, updatedAt:Date.now() });
       var body = { message:'meta '+rows.length, content: ghEncode(metaContent) };
       if(sha) body.sha=sha;
-      return ghApi(c, ghP(c,'meta.json'), { method:'PUT', body:JSON.stringify(body) }).catch(function(e){
-        if(e.status===409 && !retry) return ghGetSha(c, ghP(c,'meta.json')).then(function(s){ return putMeta(s,true); });
+      return ghApi(c, ghP(c,'meta.json'), { method:'PUT', body:JSON.stringify(body) }).catch(async function(e){
+        if(e.status===409 && attempts<MAX_RETRY){ await sleep(300*(attempts+1)); return ghGetSha(c, ghP(c,'meta.json')).then(function(s){ return putMeta(s, attempts+1); }); }
         throw e;
       });
     }
-    return putMeta(metaSha,false);
+    return putMeta(metaSha,0);
   });
 }
 /* GitHub 备份分片：单文件密文超过 GH_BAK_SLICE 时拆到 parts/k.enc，backup.enc 存明文索引；整段旧备份自动兼容 */
@@ -5570,18 +5577,24 @@ function runSync(auto){
     return Promise.resolve();
   }
   syncing = true; setMode('sync');
-  /* v157：看门狗。任何一步的 Promise 悬挂（旧版本没有超时），这里 75 秒强制收尾，
-     保证状态灯不会永久停在「同步中」，后续同步也不会被 syncing 锁死。 */
+  /* v160：看门狗改为「空闲无进展」判定。不再用固定总时长（大批量串行推送会被误杀），
+     只要同步请求持续在 settle 就刷新 syncLastAct；连续 45 秒没有任何请求进展才判卡死中止。
+     中止时递增 __syncToken 废弃旧一代，旧链后续步骤凭 token 失配短路，杜绝两波重叠写。 */
   var runToken = (window.__syncToken = (window.__syncToken||0) + 1);
   var aborted = false;
-  var watchdog = setTimeout(function(){
-    if (aborted || runToken !== window.__syncToken) return;
+  syncLastAct = Date.now();
+  var IDLE_LIMIT = 45000, IDLE_TICK = 10000;
+  var watchdog = setInterval(function(){
+    if (aborted || runToken !== window.__syncToken){ clearInterval(watchdog); return; }
+    if (Date.now() - syncLastAct <= IDLE_LIMIT) return;
     aborted = true; syncing = false;
-    lastErr = '本次同步超过 75 秒没有进展，已中止（云端可能被安全域名或网络拦住）';
+    window.__syncToken = (window.__syncToken||0) + 1;   // 废弃旧代：旧 chain 持有的 runToken 随即失配
+    lastErr = '本次同步连续 45 秒没有进展，已中止（云端可能被安全域名或网络拦住）';
     setMode('err'); logSync({ t: Date.now(), ok:false, err: lastErr });
     showToast(lastErr, false);
     scheduleSync(20000);
-  }, 75000);
+    clearInterval(watchdog);
+  }, IDLE_TICK);
   var chain;
   var finalStat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
   var pushedAny = false, pushedN = 0;
@@ -5590,14 +5603,17 @@ function runSync(auto){
     diffMeta();
     clearStaleWbTlDirty();
     chain = cloudPull().then(function(st1){
+      if (runToken !== window.__syncToken) throw new Error('stale-generation');
       if (st1){ finalStat.got += st1.got; finalStat.del += st1.del; finalStat.add += st1.add; finalStat.upd += st1.upd; finalStat.conflicts += st1.conflicts||0; }
       diffDirty();
       return cloudPush();
     }).then(function(pr){
+      if (runToken !== window.__syncToken) throw new Error('stale-generation');
       if (pr && pr.any) pushedAny = true;
       if (pr && pr.n) pushedN = pr.n;
       // 推完只做增量回拉，不再强制全量，避免每次保存都重新解密全部卡片
       return cloudPull().then(function(st){
+        if (runToken !== window.__syncToken) throw new Error('stale-generation');
         if (st){ finalStat.got += st.got; finalStat.del += st.del; finalStat.add += st.add; finalStat.upd += st.upd; finalStat.conflicts += st.conflicts||0; }
       });
     });
@@ -5605,7 +5621,7 @@ function runSync(auto){
     chain = Promise.reject(syncErr);   // 同步期抛错也要走复位，避免永久卡"同步中"
   }
   return chain.then(function(){
-    clearTimeout(watchdog);
+    clearInterval(watchdog);
     if (aborted || runToken !== window.__syncToken) return;
     takeSnap(); diffDirty();                 // 先对齐基线再算增量，避免全量重推
     setTimeout(function(){ saveMirror(); }, 0);    // 整库写入延后：不占点击事件的主线程
@@ -5636,7 +5652,7 @@ function runSync(auto){
       showToast('⚠ ' + finalStat.conflicts + ' 张卡两端都有改动：已逐字段合并（每处取较新的一份），合不上的存进了「冲突备份」', false);
     }
   }).catch(function(e){
-    clearTimeout(watchdog);
+    clearInterval(watchdog);
     if (aborted || runToken !== window.__syncToken) return;
     var msg = (e && e.message) || '';
     lastErrType = classifySyncErr(e);
@@ -5648,7 +5664,7 @@ function runSync(auto){
     logSync({ t: Date.now(), ok:false, err: lastErr, type: lastErrType, n: syncFailCount, diag: _diag });
     if (!auto) showToast(lastErr, false);   // 自动同步失败静默，只亮状态灯；手动操作才弹提示，避免反复打扰
     scheduleSync(back);
-  }).then(function(){ clearTimeout(watchdog); syncing = false; });
+  }).then(function(){ clearInterval(watchdog); syncing = false; });
 }
 /* v157：排障钩子，供自检脚本/控制台确认同步卡在哪一步（不影响正常逻辑） */
 try {
