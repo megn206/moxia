@@ -5137,10 +5137,10 @@ function ghApi(c, path, opts){
   if(!token) throw new Error('auth');
   var url = 'https://api.github.com/repos/'+repo+'/contents/'+path;
   var headers = Object.assign({ 'Authorization':'token '+token, 'Accept':'application/vnd.github+json', 'content-type':'application/json' }, opts.headers||{});
-  return fetchT(url, Object.assign({ headers:headers }, opts), opts.ms||25000).then(function(r){
-    if(r.status===401||r.status===403) throw new Error('auth');
-    if(r.status===404){ var e=new Error('http 404'); e.notFound=true; throw e; }
-    if(!r.ok){ return r.text().then(function(t){ throw new Error('http '+r.status+' · '+String(t||'').slice(0,160)); }); }
+  return fetchT(url, Object.assign({ headers:headers, cache:'no-store' }, opts), opts.ms||25000).then(function(r){
+    if(r.status===401||r.status===403){ var ea=new Error('auth'); ea.status=r.status; throw ea; }
+    if(r.status===404){ var e=new Error('http 404'); e.notFound=true; e.status=r.status; throw e; }
+    if(!r.ok){ return r.text().then(function(t){ var er=new Error('http '+r.status+' · ['+path+'] '+String(t||'').slice(0,160)); er.status=r.status; throw er; }); }
     return r.json();
   });
 }
@@ -5183,31 +5183,50 @@ function ghFetchAll(c, full, fresh, cursor){
 /* 推送一批加密行，逐条落文件后回写 meta 清单 */
 function ghPushRows(c, rows){
   var metaSha = null, meta = { records:{} };
+  // 单条记录写入：409（sha 与仓内不一致）时重新取一次最新 sha 再写，仅重试一次，规避并发/陈旧缓存导致的冲突
+  function putRecord(row, retry){
+    var path = ghP(c,'records/'+encodeURIComponent(row.id));
+    return ghGetSha(c, path).then(function(sha){
+      var body = { message:'push '+row.id, content: ghEncode(JSON.stringify(row)) };
+      if(sha) body.sha=sha;
+      return ghApi(c, path, { method:'PUT', body:JSON.stringify(body) }).catch(function(e){
+        if(e.status===409 && !retry) return putRecord(row, true);
+        throw e;
+      });
+    });
+  }
+  function delRecord(row, retry){
+    var path = ghP(c,'records/'+encodeURIComponent(row.id));
+    return ghGetSha(c, path).then(function(sha){
+      if(!sha) return;
+      return ghApi(c, path, { method:'DELETE', body:JSON.stringify({ message:'del '+row.id, sha:sha }) }).catch(function(e){
+        if(e.status===409 && !retry) return delRecord(row, true);
+        throw e;
+      });
+    });
+  }
   return ghApi(c, ghP(c,'meta.json')).catch(function(e){ if(e.notFound) return null; throw e; }).then(function(m){
     if(m){ metaSha=m.sha; try{ meta=JSON.parse(ghDecode(m))||meta; }catch(e){} }
     meta.records = meta.records||{};
     var chain = Promise.resolve();
     rows.forEach(function(row){
       chain = chain.then(function(){
-        var path = ghP(c,'records/'+encodeURIComponent(row.id));
-        if(Number(row.deleted)===1){
-          return ghGetSha(c, path).then(function(sha){
-            if(!sha) return;
-            return ghApi(c, path, { method:'DELETE', body:JSON.stringify({ message:'del '+row.id, sha:sha }) });
-          });
-        }
-        return ghGetSha(c, path).then(function(sha){
-          var body = { message:'push '+row.id, content: ghEncode(JSON.stringify(row)) };
-          if(sha) body.sha=sha;
-          return ghApi(c, path, { method:'PUT', body:JSON.stringify(body) });
-        });
+        return Number(row.deleted)===1 ? delRecord(row,false) : putRecord(row,false);
       }).then(function(){ meta.records[row.id] = { updated:Number(row.updated)||0, deleted:Number(row.deleted)||0 }; });
     });
     return chain;
   }).then(function(){
-    var body = { message:'meta '+rows.length, records:meta.records, updatedAt:Date.now() };
-    if(metaSha) body.sha=metaSha;
-    return ghApi(c, ghP(c,'meta.json'), { method:'PUT', body:JSON.stringify(body) });
+    // 清单最后整体回写：文件内容是清单 JSON，需 base64 编码进 content；409 时重新取清单最新 sha 再写一次
+    function putMeta(sha, retry){
+      var metaContent = JSON.stringify({ records:meta.records, updatedAt:Date.now() });
+      var body = { message:'meta '+rows.length, content: ghEncode(metaContent) };
+      if(sha) body.sha=sha;
+      return ghApi(c, ghP(c,'meta.json'), { method:'PUT', body:JSON.stringify(body) }).catch(function(e){
+        if(e.status===409 && !retry) return ghGetSha(c, ghP(c,'meta.json')).then(function(s){ return putMeta(s,true); });
+        throw e;
+      });
+    }
+    return putMeta(metaSha,false);
   });
 }
 /* GitHub 备份分片：单文件密文超过 GH_BAK_SLICE 时拆到 parts/k.enc，backup.enc 存明文索引；整段旧备份自动兼容 */
