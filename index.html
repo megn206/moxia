@@ -5429,6 +5429,14 @@ function cloudPush(){
         updated: nowStamp(), deleted: 0 });
     }
   }catch(e){ pushedTlSnap = null; }
+  // 同 id 去重：脏表与墓碑表交集时可能重复入列；墓碑优先，避免同一条目在一批内被连写两次、第二次 sha 过期导致 409
+  var rowMap = {};
+  rows.forEach(function(r){
+    var prev = rowMap[r.id];
+    if(!prev){ rowMap[r.id] = r; return; }
+    if(Number(r.deleted)===1) prev.deleted = 1; else rowMap[r.id] = r;
+  });
+  rows = Object.keys(rowMap).map(function(k){ return rowMap[k]; });
   if (!rows.length) return Promise.resolve({ any:false, n:0, delN:0 });
   var delN = rows.filter(function(r){ return Number(r.deleted)===1; }).length;
   var batches=[], cur=[], sz=2;
