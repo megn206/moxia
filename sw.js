@@ -7,7 +7,7 @@
 
    发布提醒：改动本文件后必须把 CACHE 版本号 +1，浏览器才会安装新的 Service Worker。
    仅更换 index.html 时无需改动本文件（页面已经是网络优先）。 */
-const CACHE = 'moxia-v99';
+const CACHE = 'moxia-v100';
 const ASSETS = [
   './',
   './index.html',
@@ -16,7 +16,9 @@ const ASSETS = [
   './icon.png',
   './icon-192.png',
   './icon-512.png',
-  './icon-maskable-512.png'
+  './icon-maskable-512.png',
+  './vendor/cytoscape.js',
+  './vendor/rel-vendor.js'
 ];
 
 self.addEventListener('install', function (e) {
