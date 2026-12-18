@@ -5117,7 +5117,7 @@ function cloudMergeRows(rows, offsetMs, full, fresh){
     var c2 = cfg(); if (c2 && (!full || fresh)){ c2.cursor = Math.max(Number(c2.cursor)||0, mx); setCfg(c2); }
     return { add: addGot, upd: updGot, del: delGot, fails: dataFails, got: dataGot, conflicts: conflicts };
   }
-  return nextBatch();
+  return Promise.resolve(nextBatch());
 }
 /* 全量对账拉完后调用：本地存在、但本次云端全集里没有的卡补标脏，下一轮推送补上云。
    仅在全量模式（云端 id 集合完整）时使用，避免备份/导入/恢复进入的卡漏推；增量模式不调用。 */
