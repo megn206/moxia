@@ -7,7 +7,7 @@
 
    发布提醒：改动本文件后必须把 CACHE 版本号 +1，浏览器才会安装新的 Service Worker。
    仅更换 index.html 时无需改动本文件（页面已经是网络优先）。 */
-const CACHE = 'moxia-v100';
+const CACHE = 'moxia-v101';
 const ASSETS = [
   './',
   './index.html',
@@ -50,9 +50,9 @@ self.addEventListener('fetch', function (e) {
   var wantsHTML = req.mode === 'navigate' || accept.indexOf('text/html') >= 0;
 
   if (wantsHTML) {
-    /* 页面：网络优先——保证新版本能到达用户；断网时回退已缓存的页面 */
+    /* 页面：网络优先 + 禁缓存——每次导航直取最新 HTML，不命中浏览器/中间层磁盘缓存；断网时回退缓存 */
     e.respondWith(
-      fetch(req).then(function (res) {
+      fetch(req, { cache: 'no-store' }).then(function (res) {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
         return res;
