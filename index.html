@@ -4848,6 +4848,15 @@ function showFileSyncHint(){
   try{ localStorage.setItem('moxia-file-sync-hint','1'); }catch(e){}
   showToast('当前是本地文件模式，浏览器禁止本地页面直连云端（安全限制）。云同步请打开线上版 https://megn206.github.io/moxia/；本地卡片请先「导出备份」，再到线上版「导入备份」。', false);
 }
+/* 本机与服务器时钟偏差：每次请求用响应头 Date 估算，合并比较时把云端时间戳换算到本机时钟，降低设备时钟差导致的覆盖方向错误 */
+var _clockOffsetMs = 0;
+function readClockOffset(r){
+  try{
+    var dh = r && r.headers && r.headers.get('date');
+    if(dh){ var srv = Date.parse(dh); if(!isNaN(srv)) _clockOffsetMs = srv - Date.now(); }
+  }catch(e){}
+  return _clockOffsetMs;
+}
 /* 带超时的 fetch：防止某次请求挂起导致同步永久卡死 */
 function fetchT(url, opts, ms){
   opts = opts || {};
@@ -5166,7 +5175,7 @@ function ghApi(c, path, opts){
   var url = 'https://api.github.com/repos/'+repo+'/contents/'+path;
   var headers = Object.assign({ 'Authorization':'token '+token, 'Accept':'application/vnd.github+json', 'content-type':'application/json' }, opts.headers||{});
   return fetchT(url, Object.assign({ headers:headers, cache:'no-store' }, opts), opts.ms||25000).then(function(r){
-    syncLastAct = Date.now();
+    syncLastAct = Date.now(); readClockOffset(r);
     if(r.status===401||r.status===403){ var ea=new Error('auth'); ea.status=r.status; throw ea; }
     if(r.status===404){ var e=new Error('http 404'); e.notFound=true; e.status=r.status; throw e; }
     if(!r.ok){ return r.text().then(function(t){ var er=new Error('http '+r.status+' · ['+path+'] '+String(t||'').slice(0,160)); er.status=r.status; throw er; }); }
@@ -5205,7 +5214,7 @@ function ghFetchAll(c, full, fresh, cursor){
     });
     return Promise.all(tasks).then(function(arr){
       var rows=[]; arr.forEach(function(r){ if(r && r.id) rows.push(r); });
-      return { rows: rows, serverTimeMs: 0 };
+      return { rows: rows, serverTimeMs: _clockOffsetMs };
     });
   });
 }
@@ -5341,7 +5350,7 @@ function tsExec(c, sql, args){
   var body = JSON.stringify({ requests:[{type:'execute',stmt:stmt},{type:'close'}] });
   return fetchT(base+'/v2/pipeline', { method:'POST', headers:{ 'Authorization':'Bearer '+c.tsToken, 'Content-Type':'application/json' }, body:body, cache:'no-store' }, 25000)
   .then(function(r){
-    syncLastAct = Date.now();
+    syncLastAct = Date.now(); readClockOffset(r);
     if(r.status===401||r.status===403){ var ea=new Error('auth'); ea.status=r.status; throw ea; }
     if(!r.ok){ return r.text().then(function(t){ throw new Error('http '+r.status+' · '+String(t||'').slice(0,160)); }); }
     return r.json();
@@ -5367,7 +5376,7 @@ function tsFetchAll(c, full, fresh, cursor){
     return tsExec(c, 'SELECT id,room,data,updated,deleted FROM moxia_records WHERE room=? AND id IN (?,?,?)', [c.room].concat(special)).then(tsRows).then(function(rowsSp){
       var seen={}, rows=[];
       rowsMain.concat(rowsSp).forEach(function(r){ if(r && r.id && !seen[r.id]){ seen[r.id]=1; rows.push(r); } });
-      return { rows:rows, serverTimeMs:0 };
+      return { rows:rows, serverTimeMs:_clockOffsetMs };
     });
   });
 }
@@ -5470,10 +5479,7 @@ function cloudPull(){
       if (r.status===401||r.status===403) throw new Error('auth');
       if (!r.ok) throw new Error('http '+r.status);
       // 用响应头 Date（服务器时间）估算本机时钟偏差，合并比较时校正，降低设备时钟差导致的覆盖方向错误
-      try{
-        var dh = r.headers.get('date');
-        if (dh){ var srv = Date.parse(dh); if (!isNaN(srv)) offsetMs = srv - Date.now(); }
-      }catch(e){}
+      offsetMs = readClockOffset(r);
       return r.json();
     }).then(function(rows){
       (rows||[]).forEach(function(x){ cloudIds[x.id]=1; });
@@ -7700,7 +7706,7 @@ $('#btn-export').addEventListener('click', function(){
     tlTracks: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-tl-tracks')||'null'); }catch(e){ return null; } })(),   // 脉络多轨：轨道归属/顺序/当前轨道
     sync: (function(){ try{ return JSON.parse(localStorage.getItem('novel-idea-cards-v1-sync')||'null'); }catch(e){ return null; } })(),
     conflicts: (function(){ try{ return JSON.parse(localStorage.getItem('moxia-conflicts')||'null'); }catch(e){ return null; } })() };
-  var blob = new Blob([JSON.stringify(out,null,2)], {type:'application/json'});
+  var blob = new Blob([JSON.stringify(out)], {type:'application/json'});
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -8138,6 +8144,7 @@ function kbdEdSet(i){
   var els=kbdEdEls();
   if (i<0 || i>=els.length){ kbdEdClear(); return; }
   var host=document.getElementById('editor');
+  if(!host) return;
   var old=host.querySelector('.kbd-focus');
   if (old && old!==els[i]) old.classList.remove('kbd-focus');
   els[i].classList.add('kbd-focus');
@@ -9480,15 +9487,61 @@ function usageLine(alive, tomb){
   if (tomb) html += '<div class="usage-tomb">🗑 ' + tomb + ' 条删除记录</div>';
   return html;
 }
+function ghUsage(c){
+  var cutoff = Date.now() - 90*24*3600*1000;
+  return ghApi(c, ghP(c,'meta.json')).catch(function(e){ if(e.notFound) return null; throw e; }).then(function(meta){
+    var recs=(meta&&meta.records)||{}, alive=0, tomb=0, oldTomb=0;
+    Object.keys(recs).forEach(function(id){
+      var r=recs[id]||{};
+      if(Number(r.deleted)===1){ tomb++; if((Number(r.updated)||0)<cutoff) oldTomb++; }
+      else alive++;
+    });
+    return { alive:alive, tomb:tomb, oldTomb:oldTomb };
+  });
+}
+function tsUsage(c){
+  var cutoff = Date.now() - 90*24*3600*1000;
+  function q(where, args){
+    return tsExec(c, 'SELECT COUNT(*) AS n FROM moxia_records WHERE '+where, args).then(tsRows)
+      .then(function(rows){ return rows[0] ? Number(rows[0].n)||0 : 0; });
+  }
+  return Promise.all([
+    q('room=? AND deleted=0', [c.room]),
+    q('room=? AND deleted=1', [c.room]),
+    q('room=? AND deleted=1 AND updated<?', [c.room, cutoff])
+  ]).then(function(v){ return { alive:v[0], tomb:v[1], oldTomb:v[2] }; });
+}
+/* GitHub 清单清理：移除 90 天前的墓碑标记（对应记录文件早已删除，无需删文件），返回清理条数 */
+function ghPurgeTombs(c, cutoff){
+  var metaSha = null, meta = { records:{} };
+  return ghApi(c, ghP(c,'meta.json')).catch(function(e){ if(e.notFound) return null; throw e; }).then(function(m){
+    if(m){ metaSha=m.sha; try{ meta=JSON.parse(ghDecode(m))||meta; }catch(e){} }
+    meta.records = meta.records||{};
+    var kept={}, removed=0;
+    Object.keys(meta.records).forEach(function(id){
+      var r=meta.records[id]||{};
+      if(Number(r.deleted)===1 && (Number(r.updated)||0)<cutoff) removed++;
+      else kept[id]=r;
+    });
+    var content=JSON.stringify({ records:kept, updatedAt:Date.now() });
+    var body={ message:'purge tombs '+removed, content:ghEncode(content) };
+    if(metaSha) body.sha=metaSha;
+    return ghApi(c, ghP(c,'meta.json'), { method:'PUT', body:JSON.stringify(body) }).then(function(){ return removed; });
+  });
+}
 function loadCloudUsage(){
   var c = cfg();
   var u = $('#s-usage'), b = $('#btn-purge');
   if (!c){ u.hidden = true; b.hidden = true; return; }
-  if (c.backend==='gh'){ u.hidden=false; u.textContent='后端：GitHub 私有仓 · 数据存于所选仓内（moxia/<房间>/）'; b.hidden=true; return; }
-  if (c.backend==='ts'){ u.hidden=false; u.textContent='后端：Turso 云库 · 数据存于 moxia_records 表（房间 '+c.room+'）'; b.hidden=true; return; }
-  if (!/^https:\/\/.+/.test(c.server||'')){ u.hidden = true; b.hidden = true; return; }
+  if (!/^https:\/\/.+/.test(c.server||'') && c.backend!=='gh' && c.backend!=='ts'){ u.hidden = true; b.hidden = true; return; }
   u.hidden = false; u.textContent = '云端：查询中…'; b.hidden = true;
   var cutoff = Date.now() - 90*24*3600*1000;
+  function renderUsage(v){
+    u.innerHTML = usageLine(v.alive, v.tomb);
+    if (v.oldTomb > 0){ b.hidden = false; b.textContent = '清理 ' + v.oldTomb + ' 条过期删除记录'; }
+  }
+  if (c.backend==='gh'){ ghUsage(c).then(renderUsage).catch(function(e){ u.textContent='云端用量：查询失败（'+((e&&e.message)||'网络')+'）'; }); return; }
+  if (c.backend==='ts'){ tsUsage(c).then(renderUsage).catch(function(e){ u.textContent='云端用量：查询失败（'+((e&&e.message)||'网络')+'）'; }); return; }
   function countRows(cond){
     var url = srvUrl()+'/rest/v1/idea_cards?select=id&room=eq.'+encodeURIComponent(c.room)+'&'+cond+'&limit=1';
     return fetchT(url, { headers: Object.assign(head(), { 'Prefer':'count=exact' }) }, 15000)
@@ -9516,7 +9569,22 @@ function loadCloudUsage(){
 }
 $('#btn-purge').addEventListener('click', function(){
   var c = cfg(); if (!c) return;
-  var sql = "delete from idea_cards where room = '" + c.room.replace(/'/g,"''") + "' and deleted = 1 and updated < " + (Date.now() - 90*24*3600*1000) + ";";
+  var cutoff = Date.now() - 90*24*3600*1000;
+  if (c.backend==='ts'){
+    if(!confirm('清理 Turso 库中 90 天前的删除记录？此操作不可撤销。')) return;
+    tsExec(c, 'DELETE FROM moxia_records WHERE room=? AND deleted=1 AND updated<?', [c.room, cutoff])
+      .then(function(){ showToast('已清理过期删除记录', false); loadCloudUsage(); })
+      .catch(function(e){ showToast('清理失败：'+((e&&e.message)||e), false); });
+    return;
+  }
+  if (c.backend==='gh'){
+    if(!confirm('清理 GitHub 清单中 90 天前的删除标记？')) return;
+    ghPurgeTombs(c, cutoff)
+      .then(function(n){ showToast(n?('已清理 '+n+' 条过期删除标记'):'没有过期删除记录', false); loadCloudUsage(); })
+      .catch(function(e){ showToast('清理失败：'+((e&&e.message)||e), false); });
+    return;
+  }
+  var sql = "delete from idea_cards where room = '" + c.room.replace(/'/g,"''") + "' and deleted = 1 and updated < " + cutoff + ";";
   function done(){ alert('清理语句已复制到剪贴板：\n\n' + sql + '\n\n到 Supabase 控制台 → SQL Editor 粘贴执行即可。'); }
   if (navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(sql).then(done, function(){ prompt('手动复制这条语句：', sql); }); }
   else prompt('手动复制这条语句：', sql);
@@ -10697,7 +10765,8 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
   /* 面板打开且 OCR 界面显示时，Ctrl+V 图片直接识别；编辑弹窗打开时让位给它 */
   document.addEventListener('paste', function(e){
     if(toolOcr.hidden) return;
-    if(document.getElementById('editor').classList.contains('show')) return;
+    var _edHost=document.getElementById('editor');
+    if(_edHost && _edHost.classList.contains('show')) return;
     var items=(e.clipboardData&&e.clipboardData.items)||[];
     for(var i=0;i<items.length;i++){
       if(items[i].type && items[i].type.indexOf('image/')===0){
@@ -10842,7 +10911,7 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
   document.getElementById('btn-ocr-insert').addEventListener('click', function(){
     if(!lastOcrText) return;
     var ed=document.getElementById('editor');
-    if(!ed.classList.contains('show')){
+    if(!ed || !ed.classList.contains('show')){
       showToast('请先打开一张卡片再插入（也可以直接复制）', false);
       return;
     }
@@ -11122,6 +11191,11 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
     },60);
   }
   function insertIntoWriting(txt){
+    var wa=document.getElementById('write-app');
+    if(wa && !wa.classList.contains('wa-hidden') && typeof window.__wbInsertText==='function'){
+      if(window.__wbInsertText(txt)){ showToast('已插入写作台', false); return; }
+      showToast('请先在写作台选中一个章节', false); return;
+    }
     var wb=document.getElementById('write-body');
     var wp=document.getElementById('write-page');
     if(wp && wp.classList.contains('show') && wb){
@@ -11134,7 +11208,8 @@ $('#btn-backup-dismiss').addEventListener('click', function(){
       return;
     }
     var ec=document.getElementById('f-content');
-    if(ec && document.getElementById('editor').classList.contains('show')){
+    var ed2=document.getElementById('editor');
+    if(ec && ed2 && ed2.classList.contains('show')){
       ec.value=(ec.value?ec.value+'\n\n':'')+txt;
       scheduleDraft();
       showToast('已插入编辑框', false);
@@ -13177,7 +13252,7 @@ function moTLDateMap(d){
   document.getElementById('btn-set-export').addEventListener('click', function(){
     var bk=loadBooks(); var c=cfg()||{};
     var pack={app:'moxia', v:1, t:Date.now(), cards:cards, books:bk, cfg:c};
-    var blob=new Blob([JSON.stringify(pack,null,2)],{type:'application/json'});
+    var blob=new Blob([JSON.stringify(pack)],{type:'application/json'});
     var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='moxia-backup-'+new Date().toISOString().slice(0,10)+'.json';
     document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },100);
     showToast('已导出备份文件', false);
@@ -13301,7 +13376,7 @@ function moTLDateMap(d){
       var d = new Date(rec.t), p = function(n){ return String(n).padStart(2,'0'); };
       var pack = { version:2, type:'moxia-backup', exportedAt:rec.t, source:'exit-backup',
         cards:rec.cards, meta:rec.meta, wb:rec.wb, tl:rec.tl, tlTracks:rec.tlTracks };
-      var blob = new Blob([JSON.stringify(pack,null,2)], {type:'application/json'});
+      var blob = new Blob([JSON.stringify(pack)], {type:'application/json'});
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'moxia-退出备份-' + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
@@ -15821,10 +15896,13 @@ var MX_VER = 'v160';
     var bid = curBookId();
     // 卡片来源：有 fdata 字段，或分类名仍叫「伏笔卡」（分类被改名后按 fdata 兜底，避免漏检）
     var cardList = (cards||[]).filter(function(c){ return c && (c.fdata || c.category==='伏笔卡') && bookOf(c)===bid && c.scope!=='write' && c.scope!=='rel'; });
+    // 裸埋设记录：卡片没有 fdata、但写作台挂了 foreshadow 埋设条目；与 fdata 去重，不重复计数
+    var fpList = (cards||[]).filter(function(c){ return c && !c.fdata && (c.foreshadow||[]).length && bookOf(c)===bid && c.scope!=='write' && c.scope!=='rel'; });
+    var fpCount = 0; fpList.forEach(function(c){ fpCount += (c.foreshadow||[]).length; });
     // 独立伏笔追踪器（百宝 → 伏笔追踪器），存本地 FS_KEY，不关联书册
     var fsList = [];
     try{ fsList = JSON.parse(localStorage.getItem(KEY+'-foreshadows')||'[]') || []; }catch(e){ fsList = []; }
-    var total = cardList.length + fsList.length;
+    var total = cardList.length + fsList.length + fpCount;
     openPanel('墨匣体检', bookName(bid) + ' · 共 ' + total + ' 条伏笔');
     if (!total){
       pBody.innerHTML = '<div class="mxh-empty">当前书册里还没有伏笔。在卡片里把分类选成「伏笔卡」并填上埋设章 / 计划回收章，或在「伏笔追踪器」里记下坑，这里就能帮你盯坑。</div>';
@@ -15846,6 +15924,13 @@ var MX_VER = 'v160';
       if (!done) open.push({ src:'fs', fs:f, bury:f.placed, collect:f.plan });
       if (bn && cn && cn < bn) early.push({ src:'fs', fs:f, bn:bn, cn:cn });
       if (!f.placed || !f.plan) lack.push({ src:'fs', fs:f, bury:f.placed, collect:f.plan });
+    });
+    fpList.forEach(function(c){
+      (c.foreshadow||[]).forEach(function(e){
+        if(!e) return;
+        open.push({ src:'fp', card:c, bury:e.chap, collect:'' });
+        lack.push({ src:'fp', card:c, bury:e.chap, collect:'' });
+      });
     });
     /* 重复埋设：标题归一化后重复，或两条记录指向同一段原文 */
     var byName = {};
@@ -15887,6 +15972,8 @@ var MX_VER = 'v160';
       open.forEach(function(it){
         if(it.src==='fs'){
           h += fsRow(it.fs, it.collect?'待回收':'缺回收章', it.collect?'':'warn', '埋设 '+(it.bury||'未填')+' · 计划回收 '+(it.collect||'未填'));
+        } else if(it.src==='fp'){
+          h += row(it.card, '缺回收章', 'warn', '埋设 '+(it.bury||'未填')+' 章 · 写作台埋设条目');
         } else {
           var f=it.card.fdata||{};
           var note = '埋设 '+(f.bury||'未填')+' · 计划回收 '+(f.collect||'未填')+(f.type?(' · '+f.type):'');
@@ -15914,6 +16001,7 @@ var MX_VER = 'v160';
       h += '<div class="mxh-sec"><h4>信息不全（'+lack.length+'）· 建议补埋设章和计划回收章</h4>';
       lack.forEach(function(it){
         if(it.src==='fs') h += fsRow(it.fs, '缺字段', 'warn', '埋设 / 计划回收 至少有一样没填');
+        else if(it.src==='fp') h += row(it.card, '缺回收章', 'warn', '写作台埋设条目，未标计划回收章');
         else h += row(it.card, '缺字段', 'warn', '埋设 / 计划回收 至少有一样没填');
       });
       h += '</div>';
@@ -17591,6 +17679,20 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     renderSide();
     wbToast('已插入引用'+(id?'（素材已挂到本章）':''));
   }
+  /* 旧素材库 / 其他模块向当前章节光标处插入纯文本（按换行分段） */
+  window.__wbInsertText=function(txt){
+    var c=wbCurChap(); if(!c) return false;
+    chapBody.focus();
+    var lines=String(txt==null?'':txt).split(/\r?\n/);
+    var frag=document.createDocumentFragment();
+    lines.forEach(function(ln,i){
+      if(i>0) frag.appendChild(document.createElement('br'));
+      frag.appendChild(document.createTextNode(ln));
+    });
+    wbInsertAtCaret(frag);
+    saveCurChap(); chapBody.focus();
+    return true;
+  };
   /* 灵感卡直接拖入写作台编辑区：挂素材 + 插入引用小卡 */
   window.__waDropCard=function(cardId){
     var c=wbCurChap(); if(!c){ wbToast('请先选中一个章节再拖入'); return; }
