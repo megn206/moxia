@@ -5454,7 +5454,7 @@ function tsPushRows(c, rows){
     if(Number(row.deleted)===1){
       /* 墓碑保留 deleted=1 标记行（不整行删除）：否则对端拉不到删除痕迹，他端删除无法跟随；90 天过期由清理按钮物理删除 */
       reqs.push({type:'execute',stmt:{sql:'INSERT OR REPLACE INTO moxia_records(id,room,data,updated,deleted) VALUES(?,?,?,?,?)',
-        args:[tsVal(row.id),tsVal(c.room),null,tsVal(Number(row.updated)||0),1]}});
+        args:[tsVal(row.id),tsVal(c.room),tsVal(null),tsVal(Number(row.updated)||0),tsVal(1)]}});
     } else {
       reqs.push({type:'execute',stmt:{sql:'INSERT OR REPLACE INTO moxia_records(id,room,data,updated,deleted) VALUES(?,?,?,?,?)',
         args:[tsVal(row.id),tsVal(c.room),tsVal(row.data==null?null:row.data),tsVal(Number(row.updated)||0),tsVal(Number(row.deleted)||0)]}});
