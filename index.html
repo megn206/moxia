@@ -6875,6 +6875,7 @@ function openChapTools(){
     cards.splice(cards.indexOf(cb),1);
     if(!persist()){ }
     render(); openOutline();
+    try{ if (typeof scheduleSync==='function') scheduleSync(600); }catch(e){}   // 被合并卡片的墓碑即时上云
     showToast('已合并',false);
   });
   var sp=body.querySelector('#ct-dosplit');
@@ -6960,6 +6961,7 @@ function del(id){
   try{ localStorage.setItem(KEY+'-trash', JSON.stringify(trash)); }catch(e){}
   render(false, id);   // 增量渲染：只移除该卡 DOM，避免删除时全量重建数千张卡导致卡顿
   if (document.body.classList.contains('mode-tl-body') && typeof window.__moTLRefresh === 'function') window.__moTLRefresh();   // 时间线模式即时移除已删卡片，不等 2.5s 定时刷新
+  try{ if (typeof scheduleSync==='function') scheduleSync(600); }catch(e){}   // 删除墓碑即时上云，不等下一个 60 秒轮询
   showToast('已删除「' + (c.title||'无标题灵感') + '」，可在功能→灵感回收站恢复', false);
 }
 
@@ -8251,11 +8253,11 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
     if (!hasLocal && Date.now()-lastSyncAt < 45000) return;  // 无改动且刚同步过：跳过
     runSync(true);
   }, 60000);
-  // 智能休眠心跳：每 10 分钟只轻量拉一次云端，检测他端有没有新数据（有则自动唤醒）
+  // 智能休眠心跳：每 3 分钟轻量拉一次云端，检测他端有没有新数据（删除/新增等有则自动唤醒）；此前 10 分钟导致他端删除要等很久才到
   setInterval(function(){
     if (document.hidden || !cfg() || syncing || !sleeping) return;
     runSync(true);
-  }, 600000);
+  }, 180000);
   document.addEventListener('visibilitychange', function(){
     if (!document.hidden && cfg() && !syncing) runSync(true);
   });
@@ -13289,6 +13291,7 @@ function moTLDateMap(d){
     var ids={}; list.forEach(function(c){ ids[c.id]=1; });
     cards=cards.filter(function(c){ return !ids[c.id]; });
     takeSnap(); diffDirty(); persist(); render(true); renderTags(); renderCats();
+    try{ if (typeof scheduleSync==='function') scheduleSync(600); }catch(e){}   // 批量清空墓碑即时上云
     if(window.__writeRefresh) window.__writeRefresh();
     showToast('已清空，共移除 '+list.length+' 张卡片', false);
   });
@@ -15869,6 +15872,7 @@ var MX_VER = 'v160';
     try{ localStorage.setItem(KEY+'-trash', JSON.stringify(trash)); }catch(e){}
     takeSnap(); diffDirty(); persist(); render(true);
     try{ renderTags(); renderCats(); }catch(e){}
+    try{ if (typeof scheduleSync==='function') scheduleSync(600); }catch(e){}   // 回滚产生的删除墓碑即时上云
     if (window.__writeRefresh){ try{ window.__writeRefresh(); }catch(e){} }
     closePanel();
     tip('已按快照恢复 ' + picked.length + ' 条改动');
