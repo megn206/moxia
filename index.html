@@ -9757,8 +9757,8 @@ function bindPauseSwitch(){
   var q = document.getElementById('btn-sync-pause');
   if (q && !q.__bound){ q.__bound = true; q.addEventListener('click', toggleSyncPause); }
 }
-$('#btn-sync-cancel').addEventListener('click', function(){ syncModal.classList.remove('show'); });
-syncModal.addEventListener('click', function(e){ if (e.target===this) this.classList.remove('show'); });
+$('#btn-sync-cancel').addEventListener('click', function(){ captureFormToMem(); syncModal.classList.remove('show'); });
+syncModal.addEventListener('click', function(e){ if (e.target===this){ captureFormToMem(); this.classList.remove('show'); } });
 $('#btn-sync-save').addEventListener('click', function(){
   var backend = $('#s-backend').value;
   if (backend!=='sb' && backend!=='gh' && backend!=='ts') backend = 'sb';
@@ -9805,9 +9805,9 @@ $('#btn-sync-save').addEventListener('click', function(){
   if (old && old.token!==t && old.token && t){
     if (!confirm('同步口令变了：旧口令加密的云端数据将无法打开，也不会合并。确认新口令没填错？')) return;
   }
-  var sameCred = backend==='sb' ? (old.server===s && old.key===k)
+  var sameCred = old && (backend==='sb' ? (old.server===s && old.key===k)
     : backend==='gh' ? (old.ghRepo===ghRepo && old.ghToken===ghToken)
-    : (old.tsUrl===tsUrl && old.tsToken===tsToken);
+    : (old.tsUrl===tsUrl && old.tsToken===tsToken));
   var wasSame = old && old.backend===backend && old.room===room && old.token===t && sameCred;
   var keep = {};
   if (wasSame && old){ keep.cursor = old.cursor; keep.lastFull = old.lastFull; keep.paused = old.paused; }
@@ -19494,7 +19494,7 @@ header{backdrop-filter:blur(14px) saturate(1.15);-webkit-backdrop-filter:blur(14
     return true;
   };
   var sx=document.getElementById('btn-sync-x');
-  if(sx) sx.addEventListener('click', function(){ var m=document.getElementById('sync-modal'); if(m) m.classList.remove('show'); });
+  if(sx) sx.addEventListener('click', function(){ captureFormToMem(); var m=document.getElementById('sync-modal'); if(m) m.classList.remove('show'); });
 })();
 </script>
 
