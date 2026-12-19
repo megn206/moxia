@@ -2384,6 +2384,7 @@ body.view-list .card.covered::before{content:none}
 #s-sb[hidden]{display:none}
 #sync-modal .cfg-card{background:var(--tag-bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
 #s-sb[hidden]{display:none !important}
+#sync-modal .cfg-card[hidden]{display:none !important}
 #sync-modal .cfg-field{display:flex;flex-direction:column;gap:5px}
 #sync-modal .cfg-label{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.3px;display:flex;align-items:baseline;gap:6px}
 #sync-modal .cfg-opt{font-weight:400;color:var(--faint);font-size:11px;letter-spacing:0}
@@ -3814,6 +3815,7 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
       <select id="s-backend" style="background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px">
         <option value="sb">Supabase（海外直连）</option>
         <option value="gh">GitHub 私有仓</option>
+        <option value="ts">Turso（SQLite 云库）</option>
       </select>
     </div>
     <div class="srv-line" id="srv-auto-line" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -3847,6 +3849,19 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
         <div class="pwd-wrap">
           <input type="password" id="s-gh-token" placeholder="ghp_ 或 github_pat_ 开头" autocomplete="new-password">
           <button type="button" class="pwd-toggle" id="s-gh-token-eye" title="显示 / 隐藏令牌" aria-label="显示或隐藏令牌">👁</button>
+        </div>
+      </div>
+    </div>
+    <div id="s-ts" class="cfg-card" hidden>
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-ts-url">数据库地址</label>
+        <input type="text" id="s-ts-url" placeholder="https://&lt;库&gt;-&lt;组织&gt;.turso.io（或 libsql://）" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="cfg-field">
+        <label class="cfg-label" for="s-ts-token">Auth Token <span class="cfg-opt">数据库读写令牌；只存本机</span></label>
+        <div class="pwd-wrap">
+          <input type="password" id="s-ts-token" placeholder="turso 数据库 token" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" id="s-ts-token-eye" title="显示 / 隐藏令牌" aria-label="显示或隐藏令牌">👁</button>
         </div>
       </div>
     </div>
@@ -4472,6 +4487,7 @@ window.__smokeErrors = window.__smokeErrors || [];
 "use strict";
 var KEY = 'novel-idea-cards-v1';
 var CFG_KEY = KEY + '-sync';          // {server, token, cursor}
+var CFG_MEM_KEY = KEY + '-sync-mem';  // 两套后端凭据分别记忆：{sb:{server,key}, gh:{ghRepo,ghToken}, room, token}
 var DIRTY_KEY = KEY + '-dirty';       // {id: 1} 待推送
 var DEL_KEY = KEY + '-deleted';       // {id: deletedAt} 删除墓碑
 var LEGACY_KEY = KEY + '-legacy';     // 旧版纯本地数据迁移标记
@@ -4619,6 +4635,10 @@ function cfg(){
         if (!c.ghRepo || !c.ghToken) return null;
         return c;
       }
+      if (c.backend==='ts'){
+        if (!c.tsUrl || !c.tsToken) return null;
+        return c;
+      }
       return null;
     }
     return null;
@@ -4629,6 +4649,12 @@ function setCfg(c){
   if (c) safeSet(CFG_KEY, JSON.stringify(c)); else { try{ localStorage.removeItem(CFG_KEY); }catch(e){} }
   renderPauseBtn();
 }
+/* 两套后端凭据分别记忆：切换后端再切回时自动回填，不用重输。仅存本机 localStorage。 */
+function loadCfgMem(){
+  try{ var m=JSON.parse(localStorage.getItem(CFG_MEM_KEY)); if(m&&typeof m==='object'){ m.sb=m.sb||{}; m.gh=m.gh||{}; m.ts=m.ts||{}; return m; } }catch(e){}
+  return { sb:{}, gh:{}, ts:{} };
+}
+function saveCfgMem(m){ try{ safeSet(CFG_MEM_KEY, JSON.stringify(m)); }catch(e){} }
 function isPaused(){ var c = cfg(); return !!(c && c.paused); }
 function renderPauseBtn(){   // v146：暂停改成按钮，面板 + 顶栏两处同源
   var c = cfg(), p = !!(c && c.paused);
@@ -5297,11 +5323,94 @@ function ghBackupRead(c){
     return txt;   /* 整段旧备份：直接返回整段密文 */
   });
 }
+/* ===== Turso（SQLite 云库）后端：HTTP /v2/pipeline，Bearer token =====
+   表 moxia_records(id, room, data, updated, deleted)；上游加密/游标/字段合并/冲突备份复用，本层只负责取 rows、写 rows、备份读写。 */
+function tsBase(c){ return String(c.tsUrl||'').replace(/^libsql:\/\//,'https://').replace(/\/+$/,''); }
+function tsVal(x){
+  if (x===null||x===undefined) return {type:'null'};
+  if (typeof x==='number') return Number.isInteger(x)?{type:'integer',value:String(x)}:{type:'float',value:String(x)};
+  return {type:'text',value:String(x)};
+}
+function tsCell(c){ if(c==null) return null; if(c.type==='null') return null; return (c.type==='integer'||c.type==='float')?Number(c.value):c.value; }
+function tsExec(c, sql, args){
+  var base = tsBase(c);
+  if(!base) throw new Error('http 400 · 未填写 Turso 数据库地址');
+  if(!c.tsToken) throw new Error('auth');
+  var stmt = { sql:sql };
+  if(args) stmt.args = args.map(tsVal);
+  var body = JSON.stringify({ requests:[{type:'execute',stmt:stmt},{type:'close'}] });
+  return fetchT(base+'/v2/pipeline', { method:'POST', headers:{ 'Authorization':'Bearer '+c.tsToken, 'Content-Type':'application/json' }, body:body, cache:'no-store' }, 25000)
+  .then(function(r){
+    syncLastAct = Date.now();
+    if(r.status===401||r.status===403){ var ea=new Error('auth'); ea.status=r.status; throw ea; }
+    if(!r.ok){ return r.text().then(function(t){ throw new Error('http '+r.status+' · '+String(t||'').slice(0,160)); }); }
+    return r.json();
+  }).then(function(j){
+    var r0=(j.results||[])[0];
+    if(!r0) throw new Error('http 502 · Turso 无响应');
+    if(r0.type==='error') throw new Error('http 400 · '+JSON.stringify(r0).slice(0,160));
+    var resp=r0.response||r0, result=resp.result||{};
+    if(result.error) throw new Error('http 400 · '+JSON.stringify(result.error).slice(0,160));
+    return result;
+  });
+}
+function tsRows(result){
+  var cols=(result.cols||[]).map(function(x){return x.name;});
+  return (result.rows||[]).map(function(r){ var o={}; cols.forEach(function(n,i){o[n]=tsCell(r[i]);}); return o; });
+}
+/* 拉取主记录 + 特殊行（__meta__/__wb__/__tl__，始终带正文，不被增量游标跳过） */
+function tsFetchAll(c, full, fresh, cursor){
+  var special = ['__meta__','__wb__','__tl__'];
+  var whereMain = 'room=?', argsMain=[c.room];
+  if(!full && !fresh && cursor>0){ whereMain += ' AND updated>?'; argsMain.push(cursor); }
+  return tsExec(c, 'SELECT id,room,data,updated,deleted FROM moxia_records WHERE '+whereMain, argsMain).then(tsRows).then(function(rowsMain){
+    return tsExec(c, 'SELECT id,room,data,updated,deleted FROM moxia_records WHERE room=? AND id IN (?,?,?)', [c.room].concat(special)).then(tsRows).then(function(rowsSp){
+      var seen={}, rows=[];
+      rowsMain.concat(rowsSp).forEach(function(r){ if(r && r.id && !seen[r.id]){ seen[r.id]=1; rows.push(r); } });
+      return { rows:rows, serverTimeMs:0 };
+    });
+  });
+}
+/* 推送一批：墓碑删行，其余 INSERT OR REPLACE；单 pipeline 批量提交，减少往返 */
+function tsPushRows(c, rows){
+  var reqs=[];
+  rows.forEach(function(row){
+    if(Number(row.deleted)===1){
+      reqs.push({type:'execute',stmt:{sql:'DELETE FROM moxia_records WHERE id=?',args:[tsVal(row.id)]}});
+    } else {
+      reqs.push({type:'execute',stmt:{sql:'INSERT OR REPLACE INTO moxia_records(id,room,data,updated,deleted) VALUES(?,?,?,?,?)',
+        args:[tsVal(row.id),tsVal(c.room),tsVal(row.data==null?null:row.data),tsVal(Number(row.updated)||0),tsVal(Number(row.deleted)||0)]}});
+    }
+  });
+  if(!reqs.length) return Promise.resolve();
+  var body = JSON.stringify({ requests:reqs.concat([{type:'close'}]) });
+  return fetchT(tsBase(c)+'/v2/pipeline', { method:'POST', headers:{ 'Authorization':'Bearer '+c.tsToken, 'Content-Type':'application/json' }, body:body, cache:'no-store' }, 30000)
+  .then(function(r){
+    syncLastAct = Date.now();
+    if(r.status===401||r.status===403) throw new Error('auth');
+    if(!r.ok) return r.text().then(function(t){ throw new Error('http '+r.status+' · '+String(t||'').slice(0,160)); });
+    return r.json();
+  }).then(function(j){
+    (j.results||[]).forEach(function(r0){
+      if(r0.type==='error') throw new Error('http 400 · '+JSON.stringify(r0).slice(0,160));
+      var resp=r0.response||r0, res=resp.result||{};
+      if(res.error) throw new Error('http 400 · '+JSON.stringify(res.error).slice(0,160));
+    });
+  });
+}
+/* 备份槽位：复用 moxia_records 表存 __backup__ / __backup__#k 行 */
+function tsBakRow(c, id, data, deleted){
+  if(deleted) return tsExec(c, 'DELETE FROM moxia_records WHERE id=?', [id]);
+  return tsExec(c, 'INSERT OR REPLACE INTO moxia_records(id,room,data,updated,deleted) VALUES(?,?,?,?,?)', [id,c.room,data,Date.now(),0]);
+}
+function tsBakRead(c){
+  return tsExec(c, "SELECT id,data FROM moxia_records WHERE room=? AND id LIKE '__backup__%'", [c.room]).then(tsRows);
+}
 function cloudPull(){
   var c0 = cfg();
   needCrypto();
   var c = cfg();
-  var full = !c.lastFull || (Date.now() - Number(c.lastFull) > 30*60*1000);   // 每 30 分钟全量对账兜底一次；平时只走增量游标，不拉整库
+  var full = !c.lastFull || (Date.now() - Number(c.lastFull) > 90*60*1000);   // 每 90 分钟全量对账兜底一次；平时只走增量游标，不拉整库，省免费额度
   // 本地空库（首次 / 新设备 / 清空）：必须走带正文的全量初始化，不能只拉轻量列，否则云端卡片一张都落不下
   var fresh = cards.length===0;
   var stat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
@@ -5312,6 +5421,24 @@ function cloudPull(){
       var rows = res.rows||[], offsetMs = res.serverTimeMs||0, cloudIds = {};
       rows.forEach(function(x){ cloudIds[x.id]=1; });
       return cloudMergeRows(rows, offsetMs, full, fresh).then(function(s){
+        stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
+        if (stat.fails>0 && stat.got===0){
+          var _dc = cfg() || {}, _tok = String(_dc.token || '');
+          throw new Error('crypto|' + 'decFail=' + stat.fails + ',tokenLen=' + _tok.length + (_tok ? ',head=' + _tok.slice(0, 2) : ',head='));
+        }
+        var c3 = cfg();
+        if (c3 && full){ c3.lastFull = Date.now(); setCfg(c3); markMissingDirty(cloudIds); }
+        return stat;
+      });
+    });
+  }
+
+  /* Turso 后端：SQL 一次拉主记录 + 特殊行，合并引擎复用 */
+  if(c.backend==='ts'){
+    return tsFetchAll(c, full, fresh, Number(c.cursor)||0).then(function(res){
+      var rows = res.rows||[], cloudIds = {};
+      rows.forEach(function(x){ cloudIds[x.id]=1; });
+      return cloudMergeRows(rows, res.serverTimeMs||0, full, fresh).then(function(s){
         stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
         if (stat.fails>0 && stat.got===0){
           var _dc = cfg() || {}, _tok = String(_dc.token || '');
@@ -5457,6 +5584,8 @@ function cloudPush(){
   function pushBatch(b){
     var req = (c.backend==='gh')
       ? ghPushRows(c, b)
+      : (c.backend==='ts')
+      ? tsPushRows(c, b)
       : fetchT(srvUrl()+'/rest/v1/rpc/idea_sync', { method:'POST', headers: head(),
         body: JSON.stringify({ p_room: c.room, p_rows: b }) }, 30000).then(async function(r){
         if (r.status===401||r.status===403) throw new Error('auth');
@@ -5464,7 +5593,7 @@ function cloudPush(){
         return r.json();
       });
     return req.then(function(res){
-      if (c.backend!=='gh' && (!res || res.ok!==true)) throw new Error('云端返回异常');
+      if (c.backend!=='gh' && c.backend!=='ts' && (!res || res.ok!==true)) throw new Error('云端返回异常');
       var dd = jget(DIRTY_KEY);
       b.forEach(function(row){ if (Number(row.deleted)!==1) delete dd[row.id]; });
       jset(DIRTY_KEY, dd);
@@ -5483,7 +5612,7 @@ function cloudPush(){
       lastPushed = true;
     });
   }
-  var idx = 0, CONC = (c.backend==='gh') ? 1 : 3;   // GitHub 后端串行写 meta 清单，避免并发写覆盖；Supabase 仍 3 路有限并发
+  var idx = 0, CONC = (c.backend==='gh'||c.backend==='ts') ? 1 : 3;   // GitHub/Turso 后端串行写，避免并发写覆盖；Supabase 仍 3 路有限并发
   function next(){
     if (idx >= batches.length) return Promise.resolve();
     var b = batches[idx++];
@@ -5544,7 +5673,7 @@ function renderAutoState(){
   var c = cfg();
   if (!c) { el.textContent = '未配置云端'; return; }
   var parts = [autoSyncOn() ? '自动同步：开' : '自动同步：关（仅手动）'];
-  if (c.syncTo) parts.push('上次同步到 ' + (c.syncTo==='gh' ? 'GitHub 私有仓' : 'Supabase') + (c.syncToAt ? '（' + new Date(c.syncToAt).toLocaleString() + '）' : ''));
+  if (c.syncTo) parts.push('上次同步到 ' + (c.syncTo==='gh' ? 'GitHub 私有仓' : c.syncTo==='ts' ? 'Turso 云库' : 'Supabase') + (c.syncToAt ? '（' + new Date(c.syncToAt).toLocaleString() + '）' : ''));
   if (c.syncTo && c.backend && c.syncTo !== c.backend) parts.push('⚠ 当前后端与上次不同');
   el.textContent = parts.join(' · ');
 }
@@ -5566,7 +5695,7 @@ function scheduleSync(delay){
   if (isPaused()){ setMode('pause'); saveMirror(); return; }   // 暂停中：改动攒在本机，不发任何请求
   sleeping = false; idleHits = 0;                              // 有本地改动：唤醒智能同步
   if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(function(){ runSync(true); }, delay==null ? 1200 : delay);
+  syncTimer = setTimeout(function(){ runSync(true); }, delay==null ? 2500 : delay);   // 防抖攒批：连续改动合并成一次同步，减少往返
 }
 function runSync(auto){
   if (auto && isPaused()) return Promise.resolve();   // 暂停状态拦截一切自动触发
@@ -5597,21 +5726,25 @@ function runSync(auto){
   }, IDLE_TICK);
   var chain;
   var finalStat = { got:0, fails:0, del:0, add:0, upd:0, conflicts:0 };
-  var pushedAny = false, pushedN = 0;
+  var pushedAny = false, pushedN = 0, remoteGot = false;
   try {
     diffDirty();
     diffMeta();
     clearStaleWbTlDirty();
     chain = cloudPull().then(function(st1){
       if (runToken !== window.__syncToken) throw new Error('stale-generation');
-      if (st1){ finalStat.got += st1.got; finalStat.del += st1.del; finalStat.add += st1.add; finalStat.upd += st1.upd; finalStat.conflicts += st1.conflicts||0; }
+      if (st1){
+        finalStat.got += st1.got; finalStat.del += st1.del; finalStat.add += st1.add; finalStat.upd += st1.upd; finalStat.conflicts += st1.conflicts||0;
+        if (st1.got>0 || st1.del>0) remoteGot = true;
+      }
       diffDirty();
       return cloudPush();
     }).then(function(pr){
       if (runToken !== window.__syncToken) throw new Error('stale-generation');
       if (pr && pr.any) pushedAny = true;
       if (pr && pr.n) pushedN = pr.n;
-      // 推完只做增量回拉，不再强制全量，避免每次保存都重新解密全部卡片
+      // 首轮没拉到他端改动：推完跳过二次回拉，省一轮往返；首轮已有远端新数据则回拉对齐，避免漏合并
+      if (!remoteGot) return Promise.resolve();
       return cloudPull().then(function(st){
         if (runToken !== window.__syncToken) throw new Error('stale-generation');
         if (st){ finalStat.got += st.got; finalStat.del += st.del; finalStat.add += st.add; finalStat.upd += st.upd; finalStat.conflicts += st.conflicts||0; }
@@ -5629,11 +5762,11 @@ function runSync(auto){
     try { stampSyncedBackend(); } catch (e) {}   // 记下「这次同步到哪个后端」
     requestAnimationFrame(function(){ render(); checkBackupHint(); });
     logSync({ t: Date.now(), ok:true, add: finalStat.add||0, upd: finalStat.upd||0, del: finalStat.del||0, up: pushedN||0 });
-    // 自动云端备份：距上次超 6 小时，或本轮改动 ≥20 张，静默写一次快照（失败不打断同步）
+    // 自动云端备份：整库加密快照体积大，距上次超 12 小时，或本轮改动 ≥50 张才静默写一次（失败不打断同步），省免费额度
     try{
       var lastBak = Number(localStorage.getItem('moxia-last-backup'))||0;
       var changed = (finalStat.add||0)+(finalStat.upd||0)+(finalStat.del||0);
-      if (cfg() && cards.length && (Date.now()-lastBak > 21600000 || changed >= 20)){
+      if (cfg() && cards.length && (Date.now()-lastBak > 43200000 || changed >= 50 || pushedN >= 50)){
         cloudBackupNow(true).catch(function(){});
       }
     }catch(e){}
@@ -5658,7 +5791,10 @@ function runSync(auto){
     lastErrType = classifySyncErr(e);
     lastErr = syncErrText(lastErrType, e);
     syncFailCount++;
-    var back = Math.min(15000 * Math.pow(2, Math.min(syncFailCount-1, 3)), 120000);   // 指数退避：15s→30s→60s→120s 封顶
+    // 额度/限流错误直接 120s 长退避，不在限流窗口内反复重试；其余按指数退避 15s→30s→60s→120s 封顶
+    var back = (lastErrType === 'quota')
+      ? 120000
+      : Math.min(15000 * Math.pow(2, Math.min(syncFailCount-1, 3)), 120000);
     setMode('err');
     var _diag = ''; try{ _diag = String((e && e.message) || '').indexOf('crypto|') === 0 ? e.message.slice(7) : ''; }catch(_){}
     logSync({ t: Date.now(), ok:false, err: lastErr, type: lastErrType, n: syncFailCount, diag: _diag });
@@ -5672,7 +5808,7 @@ try {
     run: function(a){ return runSync(a); },
     cfg: cfg,
     state: function(){ return { syncing: syncing, lastErr: lastErr, cls: (document.getElementById('btn-sync')||{}).className||'' }; },
-    probe: function(){ var c=cfg(); return Promise.resolve({ok:!!c, msg: c?((c.backend==='gh'?'GitHub 私有仓':'Supabase')+' 已配置'):'未配置', room: c?c.room:''}); }
+    probe: function(){ var c=cfg(); return Promise.resolve({ok:!!c, msg: c?((c.backend==='gh'?'GitHub 私有仓':c.backend==='ts'?'Turso 云库':'Supabase')+' 已配置'):'未配置', room: c?c.room:''}); }
   };
 } catch(e){}
 function imgsOf(c){
@@ -7433,6 +7569,24 @@ function cloudBackupNow(silent){
   if (c.backend==='gh'){
     /* GitHub 后端：备份密文超限自动分片到 parts/，backup.enc 存索引；读取自动拼片并兼容整段旧备份 */
     task = ghBackupWrite(c, whole);
+  } else if (c.backend==='ts'){
+    /* Turso 后端：复用 moxia_records 表 __backup__ 槽位，整段/分片逻辑对齐 Supabase */
+    task = tsBakRead(c).then(function(oldRows){
+      var oldMap={}; oldRows.forEach(function(r){ oldMap[r.id]=r; });
+      var oldMeta = oldMap['__backup__'] ? (function(){ try{ return JSON.parse(IdeaCrypto.decStr(oldMap['__backup__'].data, c.token)); }catch(e){ return null; } })() : null;
+      var oldN = (oldMeta && Number.isInteger(oldMeta.chunks)) ? oldMeta.chunks : 0;
+      var chain = Promise.resolve();
+      for (var k=0;k<oldN;k++){ (function(kk){ chain = chain.then(function(){ return tsBakRow(c, bakPartId(kk), '', true); }); })(k); }
+      if (whole.length <= BAK_SLICE){
+        return chain.then(function(){ return tsBakRow(c, '__backup__', whole, false); });
+      }
+      var parts = [];
+      for (var i=0;i<whole.length;i+=BAK_SLICE) parts.push(whole.slice(i, i+BAK_SLICE));
+      parts.forEach(function(p, k){ chain = chain.then(function(){ return tsBakRow(c, bakPartId(k), p, false); }); });
+      for (var k2=parts.length;k2<oldN;k2++){ (function(kk){ chain = chain.then(function(){ return tsBakRow(c, bakPartId(kk), '', true); }); })(k2); }
+      var idx = IdeaCrypto.encStr(JSON.stringify({ v:2, chunks:parts.length, lens:parts.map(function(x){return x.length;}), t:Date.now() }), c.token);
+      return chain.then(function(){ return tsBakRow(c, '__backup__', idx, false); });
+    });
   } else if (whole.length <= BAK_SLICE){
     task = sbBakReadMeta().then(function(oldMeta){
       var oldN = (oldMeta && Number.isInteger(oldMeta.chunks)) ? oldMeta.chunks : 0;
@@ -7473,6 +7627,8 @@ $('#btn-cloud-restore').addEventListener('click', function(){
   {
     if (c.backend==='gh'){
       getBackup = ghBackupRead(c).then(function(enc){ return enc ? [{ id:'__backup__', data:enc }] : []; });
+    } else if (c.backend==='ts'){
+      getBackup = tsBakRead(c);
     } else {
       getBackup = fetchT(srvUrl()+'/rest/v1/idea_cards?select=id,data&room=eq.'+encodeURIComponent(c.room)+'&id=like.__backup__*', { headers: head() }, 20000)
         .then(function(r){ if (r.status===401||r.status===403) throw new Error('auth'); if (!r.ok) throw new Error('http '+r.status); return r.json(); });
@@ -8079,9 +8235,9 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
     if (!hasLocal && tlSyncDirty()) hasLocal = true;
     if (hasLocal){ sleeping = false; idleHits = 0; }   // 有改动：唤醒智能休眠
     if (!hasLocal && sleeping) return;                  // 无改动且休眠中：交给心跳
-    if (!hasLocal && Date.now()-lastSyncAt < 25000) return;  // 无改动且刚同步过：跳过
+    if (!hasLocal && Date.now()-lastSyncAt < 45000) return;  // 无改动且刚同步过：跳过
     runSync(true);
-  }, 30000);
+  }, 60000);
   // 智能休眠心跳：每 10 分钟只轻量拉一次云端，检测他端有没有新数据（有则自动唤醒）
   setInterval(function(){
     if (document.hidden || !cfg() || syncing || !sleeping) return;
@@ -9324,6 +9480,7 @@ function loadCloudUsage(){
   var u = $('#s-usage'), b = $('#btn-purge');
   if (!c){ u.hidden = true; b.hidden = true; return; }
   if (c.backend==='gh'){ u.hidden=false; u.textContent='后端：GitHub 私有仓 · 数据存于所选仓内（moxia/<房间>/）'; b.hidden=true; return; }
+  if (c.backend==='ts'){ u.hidden=false; u.textContent='后端：Turso 云库 · 数据存于 moxia_records 表（房间 '+c.room+'）'; b.hidden=true; return; }
   if (!/^https:\/\/.+/.test(c.server||'')){ u.hidden = true; b.hidden = true; return; }
   u.hidden = false; u.textContent = '云端：查询中…'; b.hidden = true;
   var cutoff = Date.now() - 90*24*3600*1000;
@@ -9359,14 +9516,39 @@ $('#btn-purge').addEventListener('click', function(){
   if (navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(sql).then(done, function(){ prompt('手动复制这条语句：', sql); }); }
   else prompt('手动复制这条语句：', sql);
 });
+function _fieldVal(id){ var e=document.getElementById(id); return e?e.value:''; }
+function _setField(id,val){ var e=document.getElementById(id); if(e) e.value=val||''; }
+/* 把当前表单采集进记忆：两个后端槽都读表单当前值（隐藏字段保留上次回填值，互不覆盖），来回切换不丢输入 */
+function captureFormToMem(){
+  var mem=loadCfgMem();
+  mem.sb.server=_fieldVal('s-server'); mem.sb.key=_fieldVal('s-key');
+  mem.gh.ghRepo=_fieldVal('s-gh-repo'); mem.gh.ghToken=_fieldVal('s-gh-token');
+  mem.ts.tsUrl=_fieldVal('s-ts-url'); mem.ts.tsToken=_fieldVal('s-ts-token');
+  mem.room=_fieldVal('s-room'); mem.token=_fieldVal('s-token');
+  saveCfgMem(mem);
+}
+/* 按目标后端从记忆（当前 cfg 兜底）回填表单 */
+function fillBackendFields(backend){
+  var mem=loadCfgMem(), c=cfg();
+  _setField('s-server', mem.sb.server||(c&&c.server)||'');
+  _setField('s-key', mem.sb.key||(c&&c.key)||'');
+  _setField('s-gh-repo', mem.gh.ghRepo||(c&&c.ghRepo)||'');
+  _setField('s-gh-token', mem.gh.ghToken||(c&&c.ghToken)||'');
+  _setField('s-ts-url', mem.ts.tsUrl||(c&&c.tsUrl)||'');
+  _setField('s-ts-token', mem.ts.tsToken||(c&&c.tsToken)||'');
+  _setField('s-room', mem.room||(c&&c.room)||'');
+  _setField('s-token', mem.token||(c&&c.token)||'');
+}
 function showBackendFields(backend){
   var c = cfg();
   backend = backend || (c && c.backend) || 'sb';
   var sel = $('#s-backend');
   if (sel) sel.value = backend;
-  var sb = $('#s-sb'), gh = $('#s-gh');
+  var sb = $('#s-sb'), gh = $('#s-gh'), ts = $('#s-ts');
   if (sb) sb.hidden = backend !== 'sb';
   if (gh) gh.hidden = backend !== 'gh';
+  if (ts) ts.hidden = backend !== 'ts';
+  fillBackendFields(backend);
   var hint = $('#srv-hint');
   if (hint){
     hint.textContent = isFileMode()
@@ -9377,7 +9559,7 @@ function showBackendFields(backend){
 }
 (function(){
   var sel = document.getElementById('s-backend');
-  if (sel && !sel.__bound){ sel.__bound = true; sel.addEventListener('change', function(){ showBackendFields(sel.value); }); }
+  if (sel && !sel.__bound){ sel.__bound = true; sel.addEventListener('change', function(){ captureFormToMem(); showBackendFields(sel.value); }); }
 })();
 (function(){
   var eye=document.getElementById('s-gh-token-eye');
@@ -9391,17 +9573,33 @@ function showBackendFields(backend){
     tok.focus();
   });
 })();
+(function(){
+  var eye=document.getElementById('s-ts-token-eye');
+  var tok=document.getElementById('s-ts-token');
+  if(!eye||!tok) return;
+  eye.addEventListener('click', function(){
+    var show = tok.type==='password';
+    tok.type = show ? 'text' : 'password';
+    eye.textContent = show ? '🙈' : '👁';
+    eye.title = show ? '隐藏令牌' : '显示令牌';
+    tok.focus();
+  });
+})();
 function openSyncModal(){
   var c = cfg();
-  $('#s-server').value = c ? (c.server||'') : '';
-  $('#s-key').value = c ? (c.key||'') : '';
-  $('#s-room').value = c ? (c.room||'') : '';
-  $('#s-token').value = c ? (c.token||'') : '';
+  // 当前激活后端的 cfg 兜底灌入记忆（首次打开或旧配置无 mem 时），回填由 showBackendFields 负责
+  var mem=loadCfgMem();
+  if(c){
+    if(c.backend==='sb'){ mem.sb.server=mem.sb.server||c.server||''; mem.sb.key=mem.sb.key||c.key||''; }
+    else if(c.backend==='ts'){ mem.ts.tsUrl=mem.ts.tsUrl||c.tsUrl||''; mem.ts.tsToken=mem.ts.tsToken||c.tsToken||''; }
+    else { mem.gh.ghRepo=mem.gh.ghRepo||c.ghRepo||''; mem.gh.ghToken=mem.gh.ghToken||c.ghToken||''; }
+    mem.room=mem.room||c.room||''; mem.token=mem.token||c.token||'';
+    saveCfgMem(mem);
+  }
   var ghRepo = c ? (c.ghRepo||'') : '';
   var ghToken = c ? (c.ghToken||'') : '';
-  var ghR = $('#s-gh-repo'); if (ghR) ghR.value = ghRepo;
-  var ghT = $('#s-gh-token'); if (ghT) ghT.value = ghToken;
-  var backendLabel = c ? ((c.backend==='gh') ? ('GitHub 私有仓 · ' + ghRepo) : (c.server||'')) : '';
+  var tsUrl = c ? (c.tsUrl||'') : '';
+  var backendLabel = c ? (c.backend==='gh' ? ('GitHub 私有仓 · ' + ghRepo) : c.backend==='ts' ? ('Turso 云库 · ' + tsUrl) : (c.server||'')) : '';
   var stat = c
     ? ('当前：云端同步 · ' + backendLabel + (lastErr ? ' · ' + lastErr : ' · 正常'))
     : '当前：本地模式（数据只存在这台设备上）　ℹ 换设备同步：填与另一台设备相同的地址 / 房间名 / 口令，再点「保存并同步」拉取';
@@ -9562,13 +9760,19 @@ function bindPauseSwitch(){
 $('#btn-sync-cancel').addEventListener('click', function(){ syncModal.classList.remove('show'); });
 syncModal.addEventListener('click', function(e){ if (e.target===this) this.classList.remove('show'); });
 $('#btn-sync-save').addEventListener('click', function(){
-  var backend = $('#s-backend').value === 'gh' ? 'gh' : 'sb';
-  var s='', k='', ghRepo='', ghToken='';
+  var backend = $('#s-backend').value;
+  if (backend!=='sb' && backend!=='gh' && backend!=='ts') backend = 'sb';
+  var s='', k='', ghRepo='', ghToken='', tsUrl='', tsToken='';
   if (backend==='gh'){
     ghRepo = $('#s-gh-repo').value.trim().toLowerCase().replace(/\s+/g,'');
     ghToken = $('#s-gh-token').value.trim();
     if (!/^[a-z0-9._-]+\/[a-z0-9._-]+$/.test(ghRepo)){ alert('仓库形如 owner/name，例如 megn206/moxia-sync'); return; }
     if (!ghToken || ghToken.length<10){ alert('Personal Access Token 没填或太短：去 GitHub 生成细粒度 token，只授这一个仓的 contents 读写'); return; }
+  } else if (backend==='ts'){
+    tsUrl = $('#s-ts-url').value.trim().replace(/^libsql:\/\//,'https://').replace(/\/+$/,'');
+    tsToken = $('#s-ts-token').value.trim();
+    if (!/^https:\/\/[a-z0-9.-]+\.turso\.io$/i.test(tsUrl)){ alert('数据库地址形如 https://&lt;库&gt;-&lt;组织&gt;.turso.io（控制台 Database URL 原样复制）'); return; }
+    if (!tsToken || tsToken.length<20){ alert('Turso Auth Token 没填或太短：在数据库 Tokens 处生成读写令牌'); return; }
   } else {
     s = $('#s-server').value.trim().replace(/\/+$/,'');
     k = $('#s-key').value.trim();
@@ -9582,7 +9786,8 @@ $('#btn-sync-save').addEventListener('click', function(){
   if (t.length>0 && t.length<4){ alert('同步口令要么留空（明文同步），要么至少 4 位'); return; }
   var targetChanged = old && (old.backend!==backend || old.room!==room
     || (backend==='sb' && (old.server!==s || old.key!==k))
-    || (backend==='gh' && (old.ghRepo!==ghRepo || old.ghToken!==ghToken)));
+    || (backend==='gh' && (old.ghRepo!==ghRepo || old.ghToken!==ghToken))
+    || (backend==='ts' && (old.tsUrl!==tsUrl || old.tsToken!==tsToken)));
   var wantPullFirst = false;
   if (targetChanged){
     var prevBk = old && old.syncTo;
@@ -9600,8 +9805,10 @@ $('#btn-sync-save').addEventListener('click', function(){
   if (old && old.token!==t && old.token && t){
     if (!confirm('同步口令变了：旧口令加密的云端数据将无法打开，也不会合并。确认新口令没填错？')) return;
   }
-  var wasSame = old && old.backend===backend && old.room===room && old.token===t
-    && (backend==='sb' ? (old.server===s && old.key===k) : (old.ghRepo===ghRepo && old.ghToken===ghToken));
+  var sameCred = backend==='sb' ? (old.server===s && old.key===k)
+    : backend==='gh' ? (old.ghRepo===ghRepo && old.ghToken===ghToken)
+    : (old.tsUrl===tsUrl && old.tsToken===tsToken);
+  var wasSame = old && old.backend===backend && old.room===room && old.token===t && sameCred;
   var keep = {};
   if (wasSame && old){ keep.cursor = old.cursor; keep.lastFull = old.lastFull; keep.paused = old.paused; }
   if (targetChanged){ safeSet(DEL_KEY, '{}'); }   // 换后端/房间：清旧墓碑，避免在新后端误删他端卡片
@@ -9610,7 +9817,15 @@ $('#btn-sync-save').addEventListener('click', function(){
              paused: !!keep.paused, auto: keepAuto };
   if (wasSame && old && old.syncTo){ nc.syncTo = old.syncTo; nc.syncToAt = old.syncToAt || 0; }
   if (backend==='sb'){ nc.server = s; nc.key = k; }
+  else if (backend==='ts'){ nc.tsUrl = tsUrl; nc.tsToken = tsToken; }
   else { nc.ghRepo = ghRepo; nc.ghToken = ghToken; }
+  // 各后端凭据分别记忆：当前后端写新值，其余后端保留记忆值；房间/口令共享
+  var mem=loadCfgMem();
+  if(backend==='sb'){ mem.sb.server=s; mem.sb.key=k; }
+  else if(backend==='ts'){ mem.ts.tsUrl=tsUrl; mem.ts.tsToken=tsToken; }
+  else { mem.gh.ghRepo=ghRepo; mem.gh.ghToken=ghToken; }
+  mem.room=room; mem.token=t;
+  saveCfgMem(mem);
   setCfg(nc);
   syncModal.classList.remove('show');
   var afterSave = function(){
@@ -15798,7 +16013,7 @@ var MX_VER = 'v160';
         snaps:snapshotList().length, conflicts:conflictCount() },
       cfg:(function(){
         try{ var c=cfg()||{};
-          return { server:c.server||'', ghRepo:c.ghRepo||'', room:c.room||'', backend:c.backend||'sb', paused:!!c.paused,
+          return { server:c.server||'', ghRepo:c.ghRepo||'', tsUrl:c.tsUrl||'', room:c.room||'', backend:c.backend||'sb', paused:!!c.paused,
             cursor:c.cursor||0, token:c.token?('已设置（'+String(c.token).length+' 字符）'):'未设置' };
         }catch(e){ return {}; }
       })(),
