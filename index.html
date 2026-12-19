@@ -5201,13 +5201,14 @@ function ghGetSha(c, path){
 function ghFetchAll(c, full, fresh, cursor){
   return ghApi(c, ghP(c,'meta.json')).catch(function(e){ if(e.notFound) return null; throw e; }).then(function(meta){
     var list = (meta && meta.records) || {};
+    var SPECIAL_IDS=['__meta__','__wb__','__tl__'];   /* 特殊行始终带正文拉取，不被增量游标跳过（与 Turso/Supabase 对齐） */
     var tasks = Object.keys(list).map(function(id){
       var rec = list[id]||{};
       if(Number(rec.deleted)===1){
         /* 墓碑：记录文件已删，清单里保留删除标记，直接合成删除行交给合并引擎 */
         return Promise.resolve({ id:id, data:null, updated:Number(rec.updated)||0, deleted:1 });
       }
-      if(!full && !fresh && Number(rec.updated||0) <= cursor) return Promise.resolve(null);
+      if(!full && !fresh && SPECIAL_IDS.indexOf(id)<0 && Number(rec.updated||0) <= cursor) return Promise.resolve(null);
       return ghApi(c, ghP(c,'records/'+encodeURIComponent(id))).then(function(j){
         try{ return JSON.parse(ghDecode(j)); }catch(e){ return null; }
       }).catch(function(e){ if(e.notFound) return null; throw e; });
@@ -17428,11 +17429,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var rmap={}; remote.books.forEach(function(b){ rmap[b.id]=b; });
     WB.books.forEach(function(lb){
       var rb=rmap[lb.id]; if(!rb) return;
-      var newer=(Number(rb._updatedAt)||0)>(Number(lb._updatedAt)||0);
+      var rbt=Number(rb.updatedAt)||Number(rb.createdAt)||0, lbt=Number(lb.updatedAt)||Number(lb.createdAt)||0;
+      var newer=rbt>lbt;
       if(newer){
         ['name','author','intro'].forEach(function(k){
           if(rb[k]!==undefined && rb[k]!==lb[k]){ lb[k]=rb[k]; changed=true; }
         });
+        lb.updatedAt=rbt;
       }
       lb.vols=lb.vols||[]; lb.chaps=lb.chaps||[];
       (rb.vols||[]).forEach(function(rv){
@@ -18205,8 +18208,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var n=prompt('新作品名称：',''); if(!n||!n.trim()) return;
     var nm=n.trim();
     if(WB.books.some(function(x){return x.name===nm;})){ wbToast('已有同名作品'); return; }
-    var b={id:wbUid(), name:nm, author:'', intro:'', createdAt:Date.now(), vols:[], chaps:[]};
-    WB.books.push(b); WB.cur=b.id; WB.curChap=null; wbSave();
+    var b={id:wbUid(), name:nm, author:'', intro:'', createdAt:Date.now(), updatedAt:Date.now(), vols:[], chaps:[]};
+    WB.books.push(b); WB.cur=b.id; WB.curChap=null; WB._updatedAt=Date.now(); wbSave();
     renderBookSel(); renderTree(); renderEditor();
     updateStatus('当前：'+nm);
     wbToast('已创建作品「'+nm+'」');
@@ -18240,7 +18243,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var b=wbCur(); if(!b){ wbToast('请先新建作品'); return; }
     b.chaps=b.chaps||[];
     var c={id:wbUid(), volId:volId||'', title:'', content:'', status:'draft', createdAt:Date.now(), updatedAt:Date.now()};
-    b.chaps.push(c); WB.curChap=c.id; wbSave();
+    b.chaps.push(c); WB.curChap=c.id; WB._updatedAt=Date.now(); wbSave();
     renderTree(); renderEditor(); renderChapMeta(b,c); renderSide();
     wbToast('已新建章节（在右侧直接开写）');
     chapTitle.focus();
@@ -18335,6 +18338,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     c.title=chapTitle.value;
     c.content=wbHtmlToContent();
     c.updatedAt=Date.now();
+    WB._updatedAt=Date.now();
     wbHistPush(c.content);
     var _delta=wbWords(c.content)-_prevChars;
     if(_delta>0) wbCalAdd(_delta);   // 写作台码字也计入每日字数
@@ -19299,7 +19303,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       var v=(b.vols&&b.vols.length)? b.vols[0].id : '';
       b.chaps=b.chaps||[];
       var c={id:wbUid(), volId:v, title:cc.title||'', content:cc.content||'', status:'draft', createdAt:Date.now(), updatedAt:Date.now(), mats:[cc.id]};
-      b.chaps.push(c); WB.curChap=c.id; wbSave();
+      b.chaps.push(c); WB.curChap=c.id; WB._updatedAt=Date.now(); wbSave();
       renderTree(); renderEditor(); renderChapMeta(b,c); renderSide();
       wbToast('已生成章节「'+(c.title||'未命名')+'」（素材已挂接）');
       chapTitle.focus();
