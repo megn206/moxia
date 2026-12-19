@@ -818,6 +818,7 @@ body{
   background-image:radial-gradient(var(--dot) 1px,transparent 1px);
   background-size:26px 26px;
   transition:background-color .3s,color .3s;
+  overflow-x:hidden;   /* 窄屏兜底：个别固定宽度元素不撑出横向滚动 */
 }
 [data-theme="daybreak"] body{
   background-image:radial-gradient(ellipse at 50% -10%,rgba(255,190,120,.26),transparent 65%),radial-gradient(var(--dot) 1px,transparent 1px);
@@ -1337,6 +1338,11 @@ html.no-bg-img #wa-topbar{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acce
 .wa-chap-card{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:6px 9px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 .wa-chap-card:hover{border-color:var(--accent,#e67e22)}
 .wa-chap-card.on{border-color:var(--accent,#e67e22);box-shadow:0 0 0 1px var(--accent,#e67e22)}
+.wa-chap-card{position:relative}
+.wa-cc-row{display:flex;align-items:center;gap:6px}
+.wa-cc-row .wa-cc-t{flex:1;min-width:0}
+.wa-cc-del{flex:0 0 auto;border:0;background:transparent;color:var(--muted);width:18px;height:18px;border-radius:5px;cursor:pointer;font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;opacity:.55;font-family:inherit}
+.wa-cc-del:hover{color:#c0392b;background:rgba(190,35,35,.12);opacity:1}
 .wa-chap-card .wa-cc-t{font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wa-chap-card .wa-cc-m{font-size:10px;color:var(--muted);margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .wa-chap-card .wa-cc-st{font-size:9px;padding:0 5px;border-radius:4px;border:1px solid var(--tag-border);color:var(--tag-ink)}
@@ -2235,6 +2241,13 @@ footer{
   cursor:pointer;margin-left:4px;user-select:none;
 }
 .has-img-badge:hover{color:var(--accent,#e67e22);}
+/* 本机改动待上传云端：卡片顶部琥珀色小标 */
+.pending-flag{
+  display:inline-flex;align-items:center;gap:3px;
+  background:rgba(185,138,60,.16);color:#b98a3c;
+  font-size:11px;padding:1px 8px;border-radius:999px;
+  margin-left:4px;user-select:none;white-space:nowrap;
+}
 /* 卡片内图片覆盖层：点角标后图片盖住卡片，再点收回 */
 .card-img-view{
   position:absolute;inset:0;z-index:20;display:none;
@@ -2364,6 +2377,10 @@ body.view-list .card.covered::before{content:none}
 #btn-sync.m-err .dot-led{background:#c0563e}
 #btn-sync.m-off .dot-led{background:var(--faint)}
 #btn-sync.m-pause .dot-led{background:#b98a3c}
+/* 有待推改动：状态灯转琥珀，右上角挂小圆角标 */
+#btn-sync{position:relative}
+#btn-sync.has-pending .dot-led{background:#c39a2a}
+#btn-sync.has-pending::after{content:'';position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:#c39a2a}
 #btn-sync-pause,#s-pause-btn{white-space:nowrap}
 #btn-sync-pause.pa-on,#s-pause-btn.pa-on{color:#8a6a21;border-color:#d3bd8e;background:rgba(211,189,142,.16)}
 @keyframes led-blink{50%{opacity:.3}}
@@ -3877,6 +3894,7 @@ html[data-theme="night"] .chip.active,html[data-theme="ink"] .chip.active,html[d
           <button type="button" class="pwd-toggle" id="s-token-eye" title="显示 / 隐藏口令" aria-label="显示或隐藏口令">👁</button>
         </div>
       </div>
+      <div class="hint" id="s-room-warn" style="margin-top:2px;line-height:1.6">💡 房间名与同步口令两台设备必须逐字一致：<b>房间不同</b>＝互相看不到；<b>口令不同</b>＝云端数据解密失败。切换后端前先确认另一端填的是同一套。</div>
     </div>
     <div class="srv-line" id="s-usage" hidden></div>
     <div class="hint" id="s-stat"></div>
@@ -4677,6 +4695,12 @@ function renderPauseBtn(){   // v146：暂停改成按钮，面板 + 顶栏两�
 }
 function jget(k){ try { return JSON.parse(localStorage.getItem(k)) || {}; } catch(e){ return {}; } }
 function jset(k,v){ safeSet(k, JSON.stringify(v)); }
+/* 本机待推卡片字典：渲染时复用 3 秒缓存，避免每张卡重复解析 DIRTY_KEY */
+var _pendingCache = null, _pendingCacheAt = 0;
+function pendingDirty(){
+  if (_pendingCache && Date.now()-_pendingCacheAt < 3000) return _pendingCache;
+  _pendingCache = jget(DIRTY_KEY); _pendingCacheAt = Date.now(); return _pendingCache;
+}
 
 var snapshot = {};                 // id -> updatedAt，上次同步基线
 var syncing = false, syncTimer = null, lastErr = '';
@@ -4752,7 +4776,7 @@ function notifyStorageFull(){
 }
 function safeSet(k, v){ try{ localStorage.setItem(k, v); return true; }catch(e){ notifyStorageFull(); return false; } }
 try{ window.__safeSet = safeSet; window.__notifyStorageFull = notifyStorageFull; }catch(e){}   /* 跨脚本作用域可用 */
-function persist(){ if (typeof cardIndexDirty==='function') cardIndexDirty(); saveMirror(); scheduleSync(); backupSnap(); return true; }
+function persist(){ if (typeof cardIndexDirty==='function') cardIndexDirty(); saveMirror(); scheduleSync(); backupSnap(); if (typeof refreshPendingBadge==='function'){ _pendingCache=null; refreshPendingBadge(); } return true; }
 /* 本地历史快照：每 30 分钟节流保存一份全量备份（最多 5 份），可从设置中心一键回滚 */
 var SNAP_INDEX_KEY='moxia-backups-index';   /* 索引留在 localStorage（很小），数据进 IndexedDB */
 function snapIndexRead(){ try{ var a=JSON.parse(localStorage.getItem(SNAP_INDEX_KEY)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
@@ -5102,7 +5126,13 @@ function cloudMergeRows(rows, offsetMs, full, fresh){
         continue;
       }
       if (d[row.id]===1){   // 本地待推：先试字段级合并（各字段各取较新的一份），合不了再走冲突备份
-        if (Number(row.deleted)===1){ delete d[row.id]; continue; }
+        if (Number(row.deleted)===1){
+          var lcT=map[row.id], tombT=(Number(row.updated)||0)+offsetMs;
+          /* 本地待推但改动未晚于他端删除：跟随删除，避免旧改动把他端删除复活；本地更新更晚则保留（并发保护） */
+          if(lcT && (Number(lcT.updatedAt)||0) <= tombT){ delete map[row.id]; delGot++; }
+          delete d[row.id];
+          continue;
+        }
         var lc2 = map[row.id];
         if (!lc2){
           /* 本地已无此卡却残留待推标记：按云端版本取回并清掉脏标记，否则这张云端卡会被一直跳过、永远拉不下来 */
@@ -5372,7 +5402,8 @@ function tsRows(result){
 function tsFetchAll(c, full, fresh, cursor){
   var special = ['__meta__','__wb__','__tl__'];
   var whereMain = 'room=?', argsMain=[c.room];
-  if(!full && !fresh && cursor>0){ whereMain += ' AND updated>?'; argsMain.push(cursor); }
+  /* 增量游标只过滤普通存活行；墓碑行（deleted=1）始终拉取，避免他端删除被游标跳过而对端收不到 */
+  if(!full && !fresh && cursor>0){ whereMain += ' AND (deleted=1 OR updated>?'; argsMain.push(cursor); whereMain += ')'; }
   return tsExec(c, 'SELECT id,room,data,updated,deleted FROM moxia_records WHERE '+whereMain, argsMain).then(tsRows).then(function(rowsMain){
     return tsExec(c, 'SELECT id,room,data,updated,deleted FROM moxia_records WHERE room=? AND id IN (?,?,?)', [c.room].concat(special)).then(tsRows).then(function(rowsSp){
       var seen={}, rows=[];
@@ -5386,7 +5417,9 @@ function tsPushRows(c, rows){
   var reqs=[];
   rows.forEach(function(row){
     if(Number(row.deleted)===1){
-      reqs.push({type:'execute',stmt:{sql:'DELETE FROM moxia_records WHERE id=?',args:[tsVal(row.id)]}});
+      /* 墓碑保留 deleted=1 标记行（不整行删除）：否则对端拉不到删除痕迹，他端删除无法跟随；90 天过期由清理按钮物理删除 */
+      reqs.push({type:'execute',stmt:{sql:'INSERT OR REPLACE INTO moxia_records(id,room,data,updated,deleted) VALUES(?,?,?,?,?)',
+        args:[tsVal(row.id),tsVal(c.room),null,tsVal(Number(row.updated)||0),1]}});
     } else {
       reqs.push({type:'execute',stmt:{sql:'INSERT OR REPLACE INTO moxia_records(id,room,data,updated,deleted) VALUES(?,?,?,?,?)',
         args:[tsVal(row.id),tsVal(c.room),tsVal(row.data==null?null:row.data),tsVal(Number(row.updated)||0),tsVal(Number(row.deleted)||0)]}});
@@ -5475,7 +5508,8 @@ function cloudPull(){
   function page(){
     var cur = Number(cfg().cursor)||0;
     var url = cardBase+'&offset='+off;
-    if (!full && cur>0) url += '&updated=gt.'+cur;   // 仅增量模式按游标过滤；全量对账靠 offset 翻页拉全
+    /* 增量游标只过滤存活行；墓碑行（deleted=1）始终返回，避免他端删除被游标跳过 */
+    if (!full && cur>0) url += '&or=(deleted.eq.1,updated.gt.'+cur+')';   // 全量对账靠 offset 翻页拉全
     return fetchT(url, { headers: head() }, 25000).then(function(r){
       if (r.status===401||r.status===403) throw new Error('auth');
       if (!r.ok) throw new Error('http '+r.status);
@@ -5642,6 +5676,22 @@ function setMode(m, txt){
   else { lb.textContent = base; }
   // 平时只靠 dot-led 颜色表示状态；同步中临时显示进度，结束后复位
 }
+/* 本机待推计数：待推卡 + 墓碑 + 写作台/时间线/设置未推改动；用于按钮角标与可见提示 */
+function pendingCount(){
+  var d = jget(DIRTY_KEY), m = jget(DEL_KEY), n = 0, k;
+  for (k in d){ if (d[k]===1) n++; }
+  for (k in m){ if (m[k]) n++; }
+  if (metaDirty()) n++;
+  if (wbSyncDirty()) n++;
+  if (tlSyncDirty()) n++;
+  return n;
+}
+function refreshPendingBadge(){
+  var b = $('#btn-sync'); if (!b) return;
+  var n = pendingCount();
+  b.classList.toggle('has-pending', n>0);
+  b.title = n>0 ? ('有 '+n+' 项本机改动待上传云端') : '云端同步 / 备份导出 / 数据导入';
+}
 var lastSyncAt = 0, idleHits = 0, sleeping = false;   // 智能同步：连续无更新自动暂停，有改动立即唤醒
 var syncFailCount = 0, lastErrType = '';               // 失败计数（指数退避）与错误类型（auth/crypto/network/http）
 function classifySyncErr(e){
@@ -5767,7 +5817,7 @@ function runSync(auto){
     if (aborted || runToken !== window.__syncToken) return;
     takeSnap(); diffDirty();                 // 先对齐基线再算增量，避免全量重推
     setTimeout(function(){ saveMirror(); }, 0);    // 整库写入延后：不占点击事件的主线程
-    lastErr = ''; lastSyncAt = Date.now(); syncFailCount = 0; lastErrType = ''; setMode(isPaused() ? 'pause' : 'ok');
+    lastErr = ''; lastSyncAt = Date.now(); syncFailCount = 0; lastErrType = ''; setMode(isPaused() ? 'pause' : 'ok'); _pendingCache=null; refreshPendingBadge();
     try { stampSyncedBackend(); } catch (e) {}   // 记下「这次同步到哪个后端」
     requestAnimationFrame(function(){ render(); checkBackupHint(); });
     logSync({ t: Date.now(), ok:true, add: finalStat.add||0, upd: finalStat.upd||0, del: finalStat.del||0, fails: finalStat.fails||0, up: pushedN||0 });
@@ -5808,6 +5858,7 @@ function runSync(auto){
       ? 120000
       : Math.min(15000 * Math.pow(2, Math.min(syncFailCount-1, 3)), 120000);
     setMode('err');
+    _pendingCache=null; refreshPendingBadge();
     var _diag = ''; try{ _diag = String((e && e.message) || '').indexOf('crypto|') === 0 ? e.message.slice(7) : ''; }catch(_){}
     logSync({ t: Date.now(), ok:false, err: lastErr, type: lastErrType, n: syncFailCount, diag: _diag });
     if (!auto) showToast(lastErr, false);   // 自动同步失败静默，只亮状态灯；手动操作才弹提示，避免反复打扰
@@ -5876,6 +5927,7 @@ var grid = $('#grid');
 var MAX_IMGS = 9;
 var MAX_SIDE = 1280;
 var JPEG_Q = 0.82;
+var IMG_TARGET = 180*1024;   // 单图目标体积（字节）：超出则迭代降质量压缩，下限 0.6
 var draftImgs = [];      // 当前编辑弹窗中的图片（dataURL 数组）
 var draftDirty = false;  // 弹窗内是否有未保存的图片改动
 var lbList = [], lbIdx = 0;
@@ -5906,16 +5958,21 @@ function compress(src){
   return dataUrlToImg(src).then(function(im){
     var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
     if (!w || !h) return src;
+    if (src.indexOf('data:image/gif')===0) return src;  // 动图保持原样
     var scale = Math.min(1, MAX_SIDE / Math.max(w,h));
     var cw = Math.max(1, Math.round(w*scale)), ch = Math.max(1, Math.round(h*scale));
-    var cv = document.createElement('canvas');
-    cv.width = cw; cv.height = ch;
-    var ctx = cv.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0,0,cw,ch);
-    ctx.drawImage(im, 0, 0, cw, ch);
-    var out = cv.toDataURL('image/jpeg', JPEG_Q);
-    if (src.indexOf('data:image/gif')===0) return src;  // 动图保持原样
+    var q = JPEG_Q, out = '', tries = 0;
+    while (tries < 3){
+      var cv = document.createElement('canvas');
+      cv.width = cw; cv.height = ch;
+      var ctx = cv.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0,0,cw,ch);
+      ctx.drawImage(im, 0, 0, cw, ch);
+      out = cv.toDataURL('image/jpeg', q);
+      if (dataUrlSize(out) <= IMG_TARGET || q <= 0.6) break;
+      q -= 0.1; tries++;   // 大图逐档降质量，直到压到目标体积或质量下限
+    }
     return (out.length < src.length) ? out : src;
   }).catch(function(){ return src; });
 }
@@ -6183,6 +6240,9 @@ function cardHtml(c,i){
   var coverBadge = imgs.length
     ? '<span class="has-img-badge" data-cover="1" title="有 '+imgs.length+' 张配图，点击看图，再点收回">🖼 '+imgs.length+'</span>'
     : '';
+  var pendingFlag = pendingDirty()[c.id]===1
+    ? '<span class="pending-flag" title="本机改动待上传云端">● 待传</span>'
+    : '';
   var imgView = imgs.length
     ? '<div class="card-img-view">'+imgs.slice(0,9).map(function(u,k){
         return '<img loading="lazy" decoding="async" src="'+esc(u)+'" alt="配图'+(k+1)+'" class="iv-img" data-idx="'+k+'" style="'+(k===0?'':'display:none')+'">';
@@ -6213,6 +6273,7 @@ function cardHtml(c,i){
     + fsStrip
     + '<div class="card-top">'
     +   (nc ? '<span class="cat-dot shape-'+catShape(nc)+'" style="background:'+color+'"></span><span class="cat-flag">'+esc(nc)+'</span>' : '')
+    +   pendingFlag
     +   coverBadge
     +   (c.pinned?'<span class="pin-flag">★ 已置顶</span>':'')
     +   '<span class="card-actions">'
@@ -8234,6 +8295,7 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
   render(); checkBackupHint();
   if (!cfg() && cards.length) { persist(); }             // 未配置同步时也把数据落进 IndexedDB
   renderPauseBtn();
+  if (typeof refreshPendingBadge==='function') refreshPendingBadge();
   if (cfg()) {
     if (isPaused()){ setMode('pause'); }
     else { setTimeout(function(){ runSync(true); }, 800); }   // 启动后先让界面可交互，再静默全量对账
@@ -8253,13 +8315,19 @@ openDB().then(function(){ try{ migrateBackupsToIdb(); }catch(e){} return load();
     if (!hasLocal && Date.now()-lastSyncAt < 45000) return;  // 无改动且刚同步过：跳过
     runSync(true);
   }, 60000);
-  // 智能休眠心跳：每 3 分钟轻量拉一次云端，检测他端有没有新数据（删除/新增等有则自动唤醒）；此前 10 分钟导致他端删除要等很久才到
-  setInterval(function(){
-    if (document.hidden || !cfg() || syncing || !sleeping) return;
-    runSync(true);
-  }, 180000);
+  // 智能休眠心跳：前台 3 分钟轻量拉一次云端；标签切到后台时拉长到 10 分钟，省额度/省电；回前台由 visibilitychange 立即同步
+  var HEARTBEAT_FG = 180000, HEARTBEAT_BG = 600000, hbTimer = null;
+  function hbSchedule(){
+    if (hbTimer) clearTimeout(hbTimer);
+    hbTimer = setTimeout(function(){
+      if (cfg() && !syncing && sleeping) runSync(true);
+      hbSchedule();
+    }, document.hidden ? HEARTBEAT_BG : HEARTBEAT_FG);
+  }
+  hbSchedule();
   document.addEventListener('visibilitychange', function(){
     if (!document.hidden && cfg() && !syncing) runSync(true);
+    hbSchedule();   // 回前台重排为前台短周期，避免还挂在后台长周期上
   });
 }).catch(function(){ BOOTING = false; render(); });
 
@@ -17379,7 +17447,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   function wbWords(s){ return String(s||'').replace(/\[@[^\]]*\]/g,'').replace(/\s/g,'').length; }
 
   var WB_KEY='moxia-wb-v1';
-  function wbLoad(){ try{ var a=JSON.parse(localStorage.getItem(WB_KEY)); if(a&&Array.isArray(a.books)){ if(a._applying) delete a._applying; return a; } }catch(e){} return {books:[],cur:null}; }
+  function wbLoad(){ try{ var a=JSON.parse(localStorage.getItem(WB_KEY)); if(a&&Array.isArray(a.books)){ if(a._applying) delete a._applying; if(!a.deletedChaps||typeof a.deletedChaps!=='object'||Array.isArray(a.deletedChaps)) a.deletedChaps={}; return a; } }catch(e){} return {books:[],cur:null}; }
   var _wbLastRaw = null;   /* 上次落盘的原始串：内容没变就不重复写（切章、开面板等空转保存直接跳过） */
   function wbSave(){
     var raw;
@@ -17407,9 +17475,11 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     WB._applying = true;
     try{
       var books = snap.data.books, cur = snap.data.cur || null, curChap = snap.data.curChap || null;
+      var dch=snap.data.deletedChaps;
       WB.books = books;
       WB.cur = cur;
       WB.curChap = curChap;
+      WB.deletedChaps = (dch && typeof dch==='object' && !Array.isArray(dch)) ? dch : {};
       WB._updatedAt = Number(snap.updatedAt)||0;
       wbEnsureSel();
       wbSave();
@@ -17464,15 +17534,34 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     remote.books.forEach(function(rb){
       if(!WB.books.some(function(x){return x.id===rb.id;})){ WB.books.push(rb); changed=true; }
     });
+    /* 章节删除墓碑：合并两边墓碑时间戳；远端墓碑删除本地未更新过的章节（本地更新更晚则保留，防误删本机新稿） */
+    var rDel=(remote.deletedChaps && typeof remote.deletedChaps==='object' && !Array.isArray(remote.deletedChaps)) ? remote.deletedChaps : {};
+    WB.deletedChaps=WB.deletedChaps||{};
+    var nDel=0;
+    Object.keys(rDel).forEach(function(cid){
+      var rT=Number(rDel[cid])||0, lT=Number(WB.deletedChaps[cid])||0;
+      WB.deletedChaps[cid]=Math.max(lT,rT);
+    });
+    WB.books.forEach(function(lb){
+      if(!Array.isArray(lb.chaps)) return;
+      var keep=[];
+      lb.chaps.forEach(function(lc){
+        var t=WB.deletedChaps[lc.id], lu=Number(lc.updatedAt)||0;
+        if(t && lu<=Number(t)){ nDel++; return; }
+        keep.push(lc);
+      });
+      if(keep.length!==lb.chaps.length){ lb.chaps=keep; changed=true; }
+    });
+    wbPruneDeletedChaps();
     if(changed){
       WB._updatedAt=Math.max(lAt,rAt,WB._updatedAt||0);
       wbEnsureSel();
       wbSave();
       try{ renderBookSel(); renderTree(); renderEditor(); renderSide(); }catch(e){}
-      try{ updateStatus('已合并：新增 '+nNew+' 章 · 更新 '+nChap+' 章'+(nVol?(' · 补卷 '+nVol):'')); }catch(e){}
+      try{ updateStatus('已合并：新增 '+nNew+' 章 · 更新 '+nChap+' 章'+(nDel?(' · 删除 '+nDel+' 章'):'')+(nVol?(' · 补卷 '+nVol):'')); }catch(e){}
       try{ if(typeof window.__wbMarkDirty==='function') window.__wbMarkDirty(); }catch(e){}
     }
-    return { changed:changed, newChaps:nNew, updatedChaps:nChap };
+    return { changed:changed, newChaps:nNew, updatedChaps:nChap, delChaps:nDel };
   };
   function wbUid(){ return 'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
   function wbBook(id){ for(var i=0;i<WB.books.length;i++) if(WB.books[i].id===id) return WB.books[i]; return null; }
@@ -17897,7 +17986,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     var st=c.status==='published'?'已发布':'草稿';
     var stCls=c.status==='published'?'st-pub':'st-draft';
     return '<div class="wa-chap-card'+(c.id===WB.curChap?' on':'')+'" data-chap="'+esc(c.id)+'" draggable="true" title="拖动可排序 / 拖到其他卷移动章节">'+
-      '<div class="wa-cc-t">'+esc(t)+'</div>'+
+      '<div class="wa-cc-row"><div class="wa-cc-t">'+esc(t)+'</div><button type="button" class="wa-cc-del" data-chap="'+esc(c.id)+'" title="删除本章节（同步后其他端也会移除）">✕</button></div>'+
       '<div class="wa-cc-m"><span>'+wbWords(c.content)+' 字</span><span>'+wbFmt(c.updatedAt||c.createdAt)+'</span><span class="wa-cc-st '+stCls+'">'+st+'</span></div>'+
       '</div>';
   }
@@ -18055,6 +18144,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     try{
       var snap=JSON.parse(raw);
       WB.books=snap.data.books; WB.cur=snap.data.cur; WB.curChap=snap.data.curChap;
+      WB.deletedChaps=(snap.data.deletedChaps && typeof snap.data.deletedChaps==='object' && !Array.isArray(snap.data.deletedChaps)) ? snap.data.deletedChaps : {};
       WB._updatedAt=Date.now(); wbSave();
       renderTree(); renderEditor(); renderSide();
       var rr=$('wa-tidy-result'); if(rr){ rr.innerHTML='✓ 已恢复到整理前快照'; rr.hidden=false; }
@@ -18252,6 +18342,27 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     wbToast('已新建章节（在右侧直接开写）');
     chapTitle.focus();
   }
+  function delChap(id){
+    var b=wbCur(); if(!b) return;
+    var c=wbChap(b,id); if(!c) return;
+    var nm=(c.title||'未命名章节');
+    if(!confirm('确定删除章节「'+nm+'」？\n同步后其他端也会移除该章节；写作台内不可恢复，请先确认已存好备份。')) return;
+    b.chaps=(b.chaps||[]).filter(function(x){return x.id!==id;});
+    WB.deletedChaps=WB.deletedChaps||{};
+    WB.deletedChaps[id]=Date.now();
+    WB._updatedAt=Date.now();
+    wbEnsureSel();
+    wbSave();
+    renderTree(); renderEditor(); renderSide();
+    wbToast('已删除章节「'+nm+'」');
+  }
+  /* 清理 90 天前的章节删除墓碑，避免删除映射无限膨胀；过期墓碑不再参与跨端删除跟随 */
+  function wbPruneDeletedChaps(now){
+    if(!WB.deletedChaps) return;
+    var cut=(now||Date.now())-90*24*3600*1000, changed=false;
+    for(var k in WB.deletedChaps){ if(Number(WB.deletedChaps[k])<cut){ delete WB.deletedChaps[k]; changed=true; } }
+    if(changed) wbSave();
+  }
   function selectChap(id){
     wbFlushSave();
     var b=wbCur(); if(!b) return;
@@ -18413,6 +18524,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     if(ren){ renameVol(ren.getAttribute('data-vol')||''); return; }
     var add=e.target.closest('.wa-vol-add');
     if(add){ newChap(add.getAttribute('data-vol')||''); return; }
+    var del=e.target.closest('.wa-cc-del');
+    if(del){ delChap(del.getAttribute('data-chap')||''); return; }
     var head=e.target.closest('.wa-vol-head');
     if(head && !e.target.closest('button')){ toggleVol(head); return; }
     var card=e.target.closest('.wa-chap-card');
