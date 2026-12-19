@@ -15,7 +15,7 @@
 2. 在**灵感模式**随手新建卡片，记录任何脑洞；
 3. 切到**写作模式**创建作品与章节，正文自动保存；
 4. 切到**脉络模式**把卡片连成剧情网，把章节放进时间轴；
-5. 需要多设备同步时，打开「云阁」配置云端后端：Supabase 项目（URL + anon key），或 GitHub 私有仓（仓库 `owner/name` + 细粒度 PAT）；两台设备连同一 Wi-Fi 也可用「局域网直连」点对点互传。
+5. 需要多设备同步时，打开「云阁」配置云端后端：Supabase 项目（URL + anon key）、GitHub 私有仓（仓库 `owner/name` + 细粒度 PAT），或 Turso（SQLite 云库地址 + 读写令牌）；两台设备连同一 Wi-Fi 也可用「局域网直连」点对点互传。
 
 > 本地 `file://` 打开时，浏览器安全策略会阻止直连云端；要用云同步请打开在线版。
 
@@ -69,10 +69,12 @@
 
 ## 云阁 · 云同步
 
-云端同步支持两种后端，可在同步面板下拉切换：
+云端同步支持三种后端，可在同步面板下拉切换：
 
 - **Supabase（海外直连）**：项目 URL + anon key 配置；需在项目里建表 `idea_cards`（同步配置面板可复制建表 SQL），旧配置自动迁移
-- **GitHub 私有仓**：浏览器直连 `api.github.com`，填仓库 `owner/name` + 细粒度 Personal Access Token（仅授这一个仓的 contents 读写，可随时吊销）；数据存于仓内 `moxia/<房间>/`（清单、记录文件、备份索引与分片），Token 只存本机；适合不想养第三方后端、已有 GitHub 账号的场景。两后端的加密 / 增量 / 字段合并 / 冲突备份逻辑完全一致
+- **GitHub 私有仓**：浏览器直连 `api.github.com`，填仓库 `owner/name` + 细粒度 Personal Access Token（仅授这一个仓的 contents 读写，可随时吊销）；数据存于仓内 `moxia/<房间>/`（清单、记录文件、备份索引与分片），Token 只存本机；适合不想养第三方后端、已有 GitHub 账号的场景
+- **Turso（SQLite 云库）**：浏览器直连 libSQL HTTP 端点，填数据库地址（`libsql://...` 或 `https://....turso.io`）+ 数据库读写令牌；数据存于库内 `moxia_records` 表（按房间隔离，备份槽位复用同表 `__backup__` 前缀行），令牌只存本机；免费档额度宽松，适合替代额度受限的 Supabase
+- 三后端的加密 / 增量游标 / 字段合并 / 冲突备份逻辑完全一致；各后端凭据在本机分别记忆，切换后端再切回自动回填，无需重输
 
 功能要点：
 
@@ -83,7 +85,8 @@
 - 删除记录清理：90 天前过期删除记录可在用量面板一键清理（Supabase 控制台生成 SQL 执行）
 - **局域网直连**：两台设备连同一 Wi-Fi（手机热点也行），点对点免服务器互传快照（合并卡片与设置），没网也能用
 - 自动暂停：无更新内容时自动停止同步，不空转
-- 配置方式：打开「云阁」→ 选后端（Supabase 填项目 URL / anon key；GitHub 填仓库名 / PAT）→ 房间名 / 口令
+- 配置方式：打开「云阁」→ 选后端（Supabase 填项目 URL / anon key；GitHub 填仓库名 / PAT；Turso 填库地址 / 读写令牌）→ 房间名 / 口令
+- 额度保护：平时只走增量游标，全量对账 90 分钟一次；自动整库备份 12 小时或改动 ≥50 张才触发；限流 / 额度错误长退避，不在限流窗口内反复重试
 
 ## 妆阁 · 主题美化
 
@@ -106,12 +109,12 @@
 | 灵感卡 | IndexedDB `idea-cards-sync`（含 localStorage 备份） |
 | 分类/主题/设置 | localStorage `novel-idea-cards-v1*`、`moxia-*` |
 | 写作台书册 | localStorage `moxia-wb-v1` |
-| 云端 | Supabase（端到端加密） |
+| 云端 | Supabase / GitHub 私有仓 / Turso（端到端加密，任选其一） |
 
 ## 技术说明
 
 - 纯前端单文件 HTML，无构建、无依赖，浏览器直接运行
-- 数据默认存本地，不上传任何第三方；云同步需用户自行配置 Supabase
+- 数据默认存本地，不上传任何第三方；云同步需用户自行配置 Supabase / GitHub 私有仓 / Turso 其一
 - 支持 PWA 化 / GitHub Pages 部署（本仓库即演示）
 - 兼容 Chrome / Edge；旧浏览器自动降级半透明背景
 
@@ -119,6 +122,7 @@
 
 ## 更新日志
 
+- **v161 新增 Turso（SQLite 云库）后端 + 凭据记忆 + 额度保护**：①背景：Supabase Free 出站额度耗尽后，接入第二个免费 / 低价云后端 Turso。②适配层：库内 `moxia_records(id,room,data,updated,deleted)` 表，走 libSQL HTTP `/v2/pipeline`，Bearer 令牌；参数带类型标签、响应单元格解包；主记录 + `__meta__/__wb__/__tl__` 特殊行两查询去重；墓碑 DELETE、其余 INSERT OR REPLACE，单 pipeline 批量；备份槽位复用同表 `__backup__` / `__backup__#k` 行。③记忆功能：三后端（Supabase / GitHub / Turso）凭据分别存本机记忆槽，下拉切换再切回自动回填，隐藏字段保留上次输入互不覆盖。④额度保护：增量游标照旧；全量对账 30→90 分钟；轮询 30→60 秒、无改动 45 秒内跳过；防抖攒批 1.2→2.5 秒；自动整库备份 6h / ≥20 张 → 12h / ≥50 张；首轮没拉到他端改动则跳过推完二次回拉；限流 / 额度错误直接 120 秒长退避。⑤修复：后端卡片 CSS 隐藏规则漏配，GitHub / Turso 卡片切后端后仍显示，补通用 `[hidden]` 规则。回归（headless Edge + CDP）：静态审计 9 个内联块语法全 OK；加载冒烟关键 DOM / MXSYNC 钩子就绪；后端卡片显隐四态正确；Turso 槽回填 / 显隐 / 切换采集 / 切回回填 / 记忆保留闭环通过；真实库批量推送 / 墓碑 / 备份槽位读写 / 清理复测通过；未定义扫描无新增悬空。体积：index.html raw 1,170,981；gzip 317,531；brotli 237,694；CRLF 19,648 / 裸 LF 0 / BOM。
 - **v157 同步后端抽成可替换适配层，新增 GitHub 私有仓后端（Supabase 保留可切）**：①背景：Supabase Free 出站额度被同步流量吃光，单人自用、已有 git 账号与仓库、不想养服务器；把同步层从写死 Supabase 抽成 provider 接口，先接 GitHub 私有仓（浏览器直连 api.github.com，PAT 只存本机）。②适配层：仓内 `moxia/<房间>/meta.json`（清单 `records:{id:{updated,deleted}}`）+ `records/<id>.json`（记录密文）+ `backup.enc`（备份索引，超限自动分片到 `parts/<k>.enc`）；适配函数 ghApi / ghP / ghDecode / ghEncode / ghGetSha / ghFetchAll / ghPushRows / ghBackupWrite / ghBackupRead，上游加密、增量游标、字段级合并、冲突备份、脏标记、调度、错误归类全部复用。③拉取：gh 分支读清单 + 记录文件一次拉齐，删除墓碑由清单直接合成删除行；Supabase 分页 + 特殊行流程原样保留。④推送：gh 逐条落文件后回写 meta 清单；Supabase RPC 批量原样保留。⑤备份：gh 备份密文超 800k 字符自动分片（parts/<k>.enc + 明文索引备份.enc），写入时清理多余旧分片，读取时识别索引拼片、兼容整段旧备份；Supabase 表内分片原样保留；云端恢复按后端分别读取。⑥设置面板：后端下拉（Supabase / GitHub 私有仓），按后端显隐字段；GitHub 字段为仓库 `owner/name` 与细粒度 PAT（仅授该仓 contents 读写，可随时吊销）；回填、校验、切换确认、用量行、状态文案、诊断包均按后端分支。⑦错误归类复用：401/403→auth，429/限流→quota，超时/断网→network，其余→http。回归（headless Edge + CDP）：静态审计 9 个内联块语法全 OK，重复 / 悬空 id 与基线一致；桌面 / 脉络新引擎 / 窄屏三套冒烟异常均为空；新增后端 UI 探针：下拉两选项、默认 Supabase、GitHub 配置回填（仓库 / PAT 正确落回表单）、切 GitHub 后两卡片显隐互换正常，切回 Supabase 正常，无报错；窄屏 390×844 无横向溢出。v158 修复（GitHub 后端联机连续排障，真实私有仓跑通 m-ok）：①「fresh is not defined」——合并引擎 cloudMergeRows 漏传空库标志 fresh 形参，已补形参并在三处拉取调用传入；②「cloudMergeRows(...).then is not a function」——合并引擎末批返回普通对象而非 Promise，已用 Promise.resolve 包底保证始终返回 Promise；③根因：清单 meta.json 的 PUT 请求漏了 GitHub 必需的 content 字段（直接把 records 对象塞进 body、未 base64 编码），导致清单一直写不成、记录残留，已改为 content=ghEncode(清单 JSON)；④加固：记录/清单写入遇 409（sha 与仓内不一致）重新取最新 sha 重试一次，GET 响应禁用启发式缓存，GitHub 错误消息带上请求路径与状态码。Supabase 链路同步受益。v159 加固：推送前按条目 id 去重——脏表与墓碑表交集时同一 id 可能重复入列，墓碑优先，避免同一批内同一条目被连写两次、第二次写入时 sha 已过期触发 409。v160 同步健壮性加固（排查 GitHub 后端长推送 409）：①看门狗由固定 75 秒总时长改为「空闲无进展」判定——同步请求持续 settle 即刷新 syncLastAct，连续 45 秒没有任何请求进展才判卡死中止，避免大批量串行推送被固定时长误杀；②旧代短路：中止时递增 __syncToken 废弃旧一代，旧 chain 各步骤凭 token 失配即中断，不再回写状态、不再发新写请求，杜绝两波重叠写同一批记录；③409 重试由 1 次提到 3 次，间隔 300/600/900ms 递增退避，偶发冲突自愈，不必整批失败重来。④sw.js：HTML 导航请求加 `cache:'no-store'`，避免旧版被浏览器/中间层磁盘缓存钉住；CACHE v100→v101 强制清理旧缓存。回归（headless Edge + CDP）：静态审计 9 个内联块语法全 OK；桌面 / 脉络新引擎 / 窄屏 / GitHub UI / 导出五套冒烟异常均为空；真实私有仓联机跑通 m-ok 无报错；窄屏 390×844 无横向溢出。体积：index.html raw 1,157,674；gzip 314,258；brotli 235,145。文件 1,157,674 字节 / CRLF 19,433 / 裸 LF 0 / BOM。
 
 - **v156 脉络库（Cytoscape + edgehandles）剥离为本地 vendor 并按需懒加载**：①背景：灵感 / 写作 / 旧脉络视图均不依赖新引擎，此前 Cytoscape.js 3.35.1 + edgehandles 4.0.1 + 垫片共约 473KB（raw）、gzip 约 136KB 内联在 index.html，每次首屏都要下载，是单文件体积大头。②剥离：四块内联库拆为同目录本地文件 `vendor/cytoscape.js`（443,713 B）与 `vendor/rel-vendor.js`（30,635 B，含垫片 + edgehandles + 注册段，顺序 cy → 垫片 → edgehandles）；index.html 内仅留一个异步加载器 `window.__ensureRelLib`，单例 promise 防重复拉取，加载顺序固定。③时序改造：新引擎开关不再在启动时判定库缺失而禁用；点「🧪 新引擎」先拉库，就绪后 `refresh()` 建图；加载失败回退旧引擎、禁用开关并弹提示。旧自绘脉络引擎不引用该库，继续作为默认视图。④缓存：sw 清单纳入两个 vendor，`CACHE` v99 → v100；推送脚本 tree 补齐 vendor blob 条目。⑤体积：index.html raw 1,615,055 → 1,141,965；gzip 456,462 → 309,856；brotli 355,097 → 231,973。回归（headless Edge + CDP）：静态审计 9 个内联块语法全 OK，重复 / 悬空 id 与基线一致；桌面 / 脉络新引擎 / 窄屏三套冒烟 `Runtime.exceptionThrown` 均为空；cy 专项 3 节点 1 边、edgehandles、小地图点位、一度聚焦 / 折叠透明度、PNG 导出、搜索命中、六项接管触发后节点数稳定，切回旧引擎干净；窄屏 390×844 无横向溢出。文件 1,141,965 字节 / CRLF 19,156 / 裸 LF 0 / BOM。
