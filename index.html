@@ -5422,7 +5422,8 @@ function cloudPull(){
       rows.forEach(function(x){ cloudIds[x.id]=1; });
       return cloudMergeRows(rows, offsetMs, full, fresh).then(function(s){
         stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
-        if (stat.fails>0 && stat.got===0){
+        // 仅空库初始化（fresh）且云端全部解不开才判口令不一致；本机已有数据时，零星旧口令/异设备密文失败行跳过，不中断整轮推送
+        if (fresh && stat.fails>0 && stat.got===0){
           var _dc = cfg() || {}, _tok = String(_dc.token || '');
           throw new Error('crypto|' + 'decFail=' + stat.fails + ',tokenLen=' + _tok.length + (_tok ? ',head=' + _tok.slice(0, 2) : ',head='));
         }
@@ -5440,7 +5441,8 @@ function cloudPull(){
       rows.forEach(function(x){ cloudIds[x.id]=1; });
       return cloudMergeRows(rows, res.serverTimeMs||0, full, fresh).then(function(s){
         stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
-        if (stat.fails>0 && stat.got===0){
+        // 仅空库初始化（fresh）且云端全部解不开才判口令不一致；本机已有数据时，零星旧口令/异设备密文失败行跳过，不中断整轮推送
+        if (fresh && stat.fails>0 && stat.got===0){
           var _dc = cfg() || {}, _tok = String(_dc.token || '');
           throw new Error('crypto|' + 'decFail=' + stat.fails + ',tokenLen=' + _tok.length + (_tok ? ',head=' + _tok.slice(0, 2) : ',head='));
         }
@@ -5480,8 +5482,8 @@ function cloudPull(){
       stat.got += s.got; stat.fails += s.fails; stat.del += s.del; stat.add += s.add; stat.upd += s.upd; stat.conflicts += s.conflicts||0;
       off += (rows||[]).length;
       if ((rows||[]).length>=500) return page();
-      if (stat.fails>0 && stat.got===0){
-        // 全量解密失败：这是本机口令与云端不一致（或口令没保存进去），不是密钥/鉴权问题。
+      if (fresh && stat.fails>0 && stat.got===0){
+        // 仅空库初始化（fresh）且云端全部解不开才判口令不一致；本机已有数据时，零星旧口令/异设备密文失败行跳过，不中断整轮推送。
         // 附带诊断：解密失败条数、本地口令长度与前两位，便于在同步记录里判断是口令没存上还是填错。
         var _dc = cfg() || {};
         var _tok = String(_dc.token || '');
@@ -5734,7 +5736,7 @@ function runSync(auto){
     chain = cloudPull().then(function(st1){
       if (runToken !== window.__syncToken) throw new Error('stale-generation');
       if (st1){
-        finalStat.got += st1.got; finalStat.del += st1.del; finalStat.add += st1.add; finalStat.upd += st1.upd; finalStat.conflicts += st1.conflicts||0;
+        finalStat.got += st1.got; finalStat.fails += st1.fails||0; finalStat.del += st1.del; finalStat.add += st1.add; finalStat.upd += st1.upd; finalStat.conflicts += st1.conflicts||0;
         if (st1.got>0 || st1.del>0) remoteGot = true;
       }
       diffDirty();
@@ -5747,7 +5749,7 @@ function runSync(auto){
       if (!remoteGot) return Promise.resolve();
       return cloudPull().then(function(st){
         if (runToken !== window.__syncToken) throw new Error('stale-generation');
-        if (st){ finalStat.got += st.got; finalStat.del += st.del; finalStat.add += st.add; finalStat.upd += st.upd; finalStat.conflicts += st.conflicts||0; }
+        if (st){ finalStat.got += st.got; finalStat.fails += st.fails||0; finalStat.del += st.del; finalStat.add += st.add; finalStat.upd += st.upd; finalStat.conflicts += st.conflicts||0; }
       });
     });
   } catch (syncErr) {
@@ -5761,7 +5763,7 @@ function runSync(auto){
     lastErr = ''; lastSyncAt = Date.now(); syncFailCount = 0; lastErrType = ''; setMode(isPaused() ? 'pause' : 'ok');
     try { stampSyncedBackend(); } catch (e) {}   // 记下「这次同步到哪个后端」
     requestAnimationFrame(function(){ render(); checkBackupHint(); });
-    logSync({ t: Date.now(), ok:true, add: finalStat.add||0, upd: finalStat.upd||0, del: finalStat.del||0, up: pushedN||0 });
+    logSync({ t: Date.now(), ok:true, add: finalStat.add||0, upd: finalStat.upd||0, del: finalStat.del||0, fails: finalStat.fails||0, up: pushedN||0 });
     // 自动云端备份：整库加密快照体积大，距上次超 12 小时，或本轮改动 ≥50 张才静默写一次（失败不打断同步），省免费额度
     try{
       var lastBak = Number(localStorage.getItem('moxia-last-backup'))||0;
@@ -5783,6 +5785,9 @@ function runSync(auto){
     }
     if (finalStat && finalStat.conflicts > 0){
       showToast('⚠ ' + finalStat.conflicts + ' 张卡两端都有改动：已逐字段合并（每处取较新的一份），合不上的存进了「冲突备份」', false);
+    }
+    if (finalStat && finalStat.fails > 0){
+      showToast('⚠ ' + finalStat.fails + ' 条云端记录用当前口令解不开（可能是旧口令或另一台设备写的），已先跳过；若某端内容缺了，请把两端同步口令改成同一个', false);
     }
   }).catch(function(e){
     clearInterval(watchdog);
